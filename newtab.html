@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark" style="background-color:#0f172a;color-scheme:dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>新标签页</title>
+<script>
+/* 首屏绘制快照：在首次绘制前同步还原主题 / 壁纸 / 文字色，避免新标签页闪白或闪默认深色（数据由 js/store.js 镜像到 localStorage） */
+(function () {
+  var root = document.documentElement;
+  var p = null;
+  try { p = JSON.parse(localStorage.getItem('tinytab.paint') || 'null'); } catch (e) {}
+  if (!p) { root.dataset.theme = 'dark'; root.style.backgroundColor = '#0f172a'; return; }
+  var mode = p.theme || 'auto';
+  var theme = mode === 'auto'
+    ? ((window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light')
+    : mode;
+  root.dataset.theme = theme;
+  root.style.colorScheme = theme;
+  var wp = p.wallpaper || {};
+  var esc = function (v) { return 'url("' + String(v).replace(/["\\\n]/g, encodeURIComponent) + '")'; };
+  if (wp.type === 'color' && wp.value) {
+    root.style.backgroundColor = wp.value;
+  } else if (wp.type === 'gradient' && wp.value) {
+    root.style.background = wp.value;
+    root.style.backgroundAttachment = 'fixed';
+    root.style.backgroundSize = 'cover';
+  } else if (wp.type === 'image' && wp.value) {
+    // 图片 / 本地预览解码前用深色兜底，避免浅色主题下先闪白
+    root.style.backgroundColor = '#0f172a';
+    root.style.backgroundImage = esc(wp.value);
+    root.style.backgroundSize = 'cover';
+    root.style.backgroundPosition = 'center';
+    root.style.backgroundAttachment = 'fixed';
+  } else if (wp.type === 'video') {
+    root.style.backgroundColor = '#05080f';
+  }
+  root.style.setProperty('--wp-dim', String(Math.max(0, Math.min(1, Number(wp.dim) || 0))));
+  window.__TTPAINT__ = p;
+})();
+</script>
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+
+<!-- 壁纸层：纯色 / 渐变 / 图片 URL / 动态视频 URL（G9 / G10 / G7） -->
+<div class="wallpaper" id="wallpaper" aria-hidden="true"></div>
+<video class="wallpaper-video" id="wallpaper-video" autoplay muted loop playsinline aria-hidden="true" hidden></video>
+<div class="wallpaper-dim" id="wallpaper-dim" aria-hidden="true"></div>
+
+<!-- 侧边栏纵向分组（B13 / B14 自动隐藏 / B20 随壁纸主色） -->
+<aside class="sidebar" id="sidebar" aria-label="侧边栏分组"></aside>
+
+<div class="app">
+  <header class="topbar">
+    <div class="brand">小签<span>TinyTab</span></div>
+    <div class="topbar-actions">
+      <button class="icon-btn" id="btn-store" type="button" aria-label="组件商城" title="组件商城（添加小组件）">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="3" width="7" height="7" rx="2"></rect>
+          <rect x="14" y="3" width="7" height="7" rx="2"></rect>
+          <rect x="3" y="14" width="7" height="7" rx="2"></rect>
+          <path d="M17.5 14v7M14 17.5h7"></path>
+        </svg>
+      </button>
+      <button class="icon-btn" id="btn-bookmarks" type="button" aria-label="书签管理" title="书签管理（导入 Chrome 书签）">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"></path>
+        </svg>
+      </button>
+      <button class="sync-dot" id="sync-dot" type="button" data-state="off" aria-label="同步状态" title="同步未开启"></button>
+      <button class="icon-btn" id="btn-settings" type="button" aria-label="打开设置" title="设置（,）">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="3"></circle>
+          <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.11A1.7 1.7 0 0 0 8.9 19.3a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.7 15a1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.11A1.7 1.7 0 0 0 4.7 8.9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.7a1.7 1.7 0 0 0 1.03-1.56V3a2 2 0 1 1 4 0v.11A1.7 1.7 0 0 0 15 4.7c.63.26 1.36.13 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.3 9c.26.63.9 1.03 1.56 1.03H21a2 2 0 1 1 0 4h-.11a1.7 1.7 0 0 0-1.49 1.03Z"></path>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <main class="stage" id="stage">
+    <section class="hero">
+      <div class="clock" id="clock">
+        <span class="clock-time" id="clock-time">--:--</span>
+        <span class="clock-date" id="clock-date"></span>
+      </div>
+
+      <form class="searchbar" id="search-form" role="search" autocomplete="off">
+        <button class="engine-btn" id="engine-btn" type="button" aria-haspopup="menu" aria-label="切换搜索引擎" title="切换搜索引擎"></button>
+        <input class="search-input" id="search-input" type="text" spellcheck="false"
+               placeholder="搜索或输入网址，回车即可翻译" aria-label="搜索或输入网址">
+        <button class="search-go" type="submit" aria-label="执行">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 12h15"></path><path d="m13 6 6 6-6 6"></path>
+          </svg>
+        </button>
+        <div class="search-panel" id="search-panel" role="listbox" aria-label="搜索建议" hidden></div>
+      </form>
+    </section>
+
+    <nav class="groups" id="groups" aria-label="分组"></nav>
+    <div class="grid" id="grid" role="list" aria-label="图标"></div>
+  </main>
+</div>
+
+<!-- 快速查找图标（C18 / C19） -->
+<div class="quickfind" id="quickfind" hidden role="dialog" aria-modal="true" aria-label="快速查找图标">
+  <div class="quickfind-box">
+    <div class="quickfind-input-row">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.6-3.6"></path>
+      </svg>
+      <input class="quickfind-input" id="quickfind-input" type="text" spellcheck="false" autocomplete="off"
+             placeholder="搜索图标 / Chrome 书签：名称、网址、拼音首字母（如 github、gh、掘金、jj）" aria-label="快速查找图标和书签">
+      <kbd>Esc</kbd>
+    </div>
+    <div class="quickfind-list" id="quickfind-list" role="listbox" aria-label="匹配结果"></div>
+    <div class="quickfind-foot">
+      <span id="quickfind-count" class="mono">0 个结果</span>
+      <span class="qf-keys"><kbd>↑</kbd> <kbd>↓</kbd> 选择 · <kbd>Enter</kbd> 打开 · <kbd>Esc</kbd> 关闭</span>
+    </div>
+  </div>
+</div>
+
+<!-- 内置应用：书签管理（C22） -->
+<div class="app-panel" id="app-panel" hidden role="dialog" aria-modal="true" aria-label="书签管理"></div>
+
+<!-- 内置应用：壁纸库（F2 / G2–G16） -->
+<div class="app-panel" id="wallpaper-panel" hidden role="dialog" aria-modal="true" aria-label="壁纸库"></div>
+
+<!-- 内置应用：组件商城（E42） -->
+<div class="app-panel" id="store-panel" hidden role="dialog" aria-modal="true" aria-label="组件商城"></div>
+
+<button class="minimal-exit" id="minimal-exit" type="button" hidden>退出极简（Esc）</button>
+
+<div class="drawer-backdrop" id="drawer-backdrop"></div>
+<aside class="drawer" id="drawer" aria-label="设置" aria-hidden="true">
+  <div id="drawer-body"></div>
+</aside>
+
+<div class="modal-backdrop" id="modal-backdrop"></div>
+<div class="modal" id="modal" role="dialog" aria-modal="true" aria-hidden="true"></div>
+
+<div class="menu" id="menu" role="menu" hidden></div>
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+<script>
+/* 与首屏快照配合：在模块脚本执行前给 body / 壁纸层套上缓存的外观类 */
+(function () {
+  var p = window.__TTPAINT__;
+  if (!p) return;
+  var b = document.body;
+  b.classList.toggle('ink-light', p.ink !== 'dark');
+  b.classList.toggle('ink-dark', p.ink === 'dark');
+  b.classList.toggle('minimal', !!p.minimal);
+  b.classList.toggle('no-blur', p.blur === false);
+  b.classList.toggle('hide-clock', p.clock === false);
+  b.dataset.labels = p.showLabels || 'always';
+  b.dataset.labelLines = String(p.labelLines || 1);
+  b.dataset.labelSize = p.labelSize || 'md';
+  b.dataset.clockFont = p.clockFont || 'sans';
+  var sb = p.sidebar || {};
+  b.classList.toggle('no-sidebar', sb.show === false);
+  b.classList.toggle('sidebar-autohide', !!sb.autoHide);
+  b.classList.toggle('sidebar-tint', sb.tint !== false);
+  var wp = p.wallpaper || {};
+  var esc = function (v) { return 'url("' + String(v).replace(/["\\\n]/g, encodeURIComponent) + '")'; };
+  var wall = document.getElementById('wallpaper');
+  var dim = document.getElementById('wallpaper-dim');
+  var vid = document.getElementById('wallpaper-video');
+  if (wall) {
+    if (wp.type === 'color' && wp.value) {
+      wall.style.backgroundColor = wp.value;
+      wall.style.backgroundImage = 'none';
+    } else if (wp.type === 'gradient' && wp.value) {
+      wall.style.backgroundImage = wp.value;
+    } else if (wp.type === 'image' && wp.value) {
+      wall.style.backgroundImage = esc(wp.value);
+      b.classList.add('has-wallpaper-image');
+    } else if (wp.type === 'video') {
+      wall.style.display = 'none';
+    }
+  }
+  if (dim) {
+    dim.style.opacity = String(Number(wp.dim) || 0);
+    if (wp.type === 'video') dim.style.display = 'none';
+  }
+  if (vid && wp.type === 'video' && (wp.value || wp.video)) {
+    vid.hidden = false;
+    vid.setAttribute('src', wp.value || wp.video);
+    b.classList.add('has-wallpaper-video');
+  }
+  var exit = document.getElementById('minimal-exit');
+  if (exit && p.minimal) exit.hidden = false;
+})();
+</script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

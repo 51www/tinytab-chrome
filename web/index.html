@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>小签 TinyTab · 网页版（离线只读）</title>
+<style>
+  :root {
+    --bg: #0f172a; --fg: #f8fafc; --muted: #94a3b8; --faint: #64748b;
+    --card: #1b2336; --surface: rgba(255,255,255,.06); --border: rgba(255,255,255,.1);
+    --accent: #3b82f6; --accent-soft: rgba(59,130,246,.14);
+    --font: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+  html[data-theme="light"] {
+    --bg: #f7f8fa; --fg: #0b1220; --muted: #52627a; --faint: #64748b;
+    --card: #ffffff; --surface: rgba(15,23,42,.05); --border: rgba(15,23,42,.1);
+    --accent-soft: rgba(22,163,74,.1);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; }
+  body { background: var(--bg); color: var(--fg); font-family: var(--font); font-size: 14px; line-height: 1.55; }
+  button, input { font: inherit; color: inherit; }
+  button { background: none; border: 0; cursor: pointer; }
+  a { color: inherit; text-decoration: none; }
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 20px 24px 40px; }
+  .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .brand { font-size: 12px; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; color: var(--muted); }
+  .brand b { color: var(--fg); letter-spacing: .04em; margin-right: 6px; }
+  .badge { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 999px; font-size: 10.5px; background: var(--surface); color: var(--muted); letter-spacing: 0; text-transform: none; }
+  .top-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .btn { height: 32px; padding: 0 13px; border-radius: 999px; background: var(--surface); border: 1px solid var(--border); color: var(--fg); font-size: 12.5px; }
+  .btn:hover { border-color: var(--faint); }
+  .btn-primary { background: var(--accent); border-color: transparent; color: #fff; font-weight: 600; }
+  .hero { margin: 22px 0 16px; }
+  .search { width: 100%; height: 44px; padding: 0 16px; border-radius: 14px; border: 1px solid var(--border); background: var(--card); outline: none; font-size: 14px; }
+  .search:focus { border-color: var(--accent); }
+  .groups { display: flex; gap: 8px; flex-wrap: wrap; margin: 14px 0 16px; }
+  .group-tab { padding: 6px 13px; border-radius: 999px; font-size: 12.5px; background: var(--surface); color: var(--muted); border: 1px solid transparent; }
+  .group-tab.is-active { background: var(--accent-soft); color: var(--fg); border-color: var(--accent); }
+  .meta { font-size: 12px; color: var(--faint); margin-bottom: 10px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; }
+  .tile { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 6px 10px; border-radius: 16px; text-align: center; transition: background .18s; min-width: 0; }
+  .tile:hover { background: var(--surface); }
+  .icon { width: 46px; height: 46px; border-radius: 13px; display: grid; place-items: center; font-weight: 700; font-size: 18px; color: #fff; overflow: hidden; flex: 0 0 auto; }
+  .icon img { width: 100%; height: 100%; object-fit: cover; }
+  .label { font-size: 12px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tile.folder .icon { background: rgba(250,204,21,.18); color: #fbbf24; }
+  .empty { padding: 42px 16px; text-align: center; color: var(--muted); border: 1px dashed var(--border); border-radius: 16px; background: var(--card); }
+  .empty h2 { font-size: 15px; color: var(--fg); margin: 0 0 6px; }
+  .empty p { margin: 4px 0; font-size: 12.5px; }
+  .drop-hint { font-size: 11.5px; color: var(--faint); margin-top: 10px; }
+  .note { margin-top: 26px; padding: 12px 14px; border-radius: 12px; background: var(--card); border: 1px solid var(--border); font-size: 11.5px; color: var(--muted); line-height: 1.7; }
+  .modal-mask { position: fixed; inset: 0; background: rgba(4,8,16,.55); display: grid; place-items: center; padding: 20px; z-index: 10; }
+  .modal { width: min(460px, 100%); max-height: 76vh; overflow: auto; background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 14px; }
+  .modal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; font-weight: 600; }
+  .modal-list { display: flex; flex-direction: column; gap: 2px; }
+  .modal-row { display: flex; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 9px; font-size: 12.5px; }
+  .modal-row:hover { background: var(--surface); }
+  .modal-row span:first-child { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .modal-row small { color: var(--faint); font-size: 10.5px; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); padding: 8px 16px; border-radius: 999px; background: var(--card); border: 1px solid var(--border); font-size: 12px; z-index: 20; }
+  @media (max-width: 640px) { .wrap { padding: 14px 14px 30px; } .grid { grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div class="brand"><b>小签 TinyTab</b>网页版<span class="badge">离线 · 只读</span></div>
+    <div class="top-actions">
+      <button class="btn btn-primary" id="btn-import" type="button">导入 TinyTab JSON</button>
+      <button class="btn" id="btn-sample" type="button">加载示例</button>
+      <button class="btn" id="btn-theme" type="button">切换主题</button>
+      <input type="file" id="file" accept=".json,application/json" hidden>
+    </div>
+  </header>
+
+  <div class="hero">
+    <input class="search" id="search" type="search" placeholder="在已导入的图标与文件夹里筛选：名称 / 网址 / 分组" aria-label="筛选图标">
+  </div>
+
+  <div class="groups" id="groups"></div>
+  <div class="meta" id="meta"></div>
+  <div class="grid" id="grid" role="list"></div>
+
+  <div class="note">
+    <b>说明：</b>本页是单文件本地网页，不联网、不存储、不修改你的配置。用法：在小签「设置 → 备份与恢复 → 导出 JSON」，再在这里点「导入 TinyTab JSON」或把 JSON 文件拖到页面上。图标按网站色块 + 首字/首字母渲染（不请求 favicon 网络资源）；文件夹可点开查看内部链接；分组内的小组件在网页版仅提示数量，不渲染交互。修改配置请回到 Chrome 扩展。
+  </div>
+</div>
+
+<div id="modal-root"></div>
+
+<script>
+(function () {
+  'use strict';
+  var state = { data: null, groupId: '', query: '' };
+  var $ = function (id) { return document.getElementById(id); };
+
+  function el(tag, attrs, children) {
+    var node = document.createElement(tag);
+    if (attrs) {
+      Object.keys(attrs).forEach(function (k) {
+        if (k === 'text') node.textContent = attrs[k];
+        else if (k === 'html') node.innerHTML = attrs[k];
+        else if (k.indexOf('on') === 0) node.addEventListener(k.slice(2), attrs[k]);
+        else node.setAttribute(k, attrs[k]);
+      });
+    }
+    (children || []).forEach(function (c) { if (c) node.appendChild(c); });
+    return node;
+  }
+
+  function toast(msg) {
+    var old = document.querySelector('.toast');
+    if (old) old.remove();
+    var t = el('div', { class: 'toast', text: msg });
+    document.body.appendChild(t);
+    setTimeout(function () { if (t.parentNode) t.remove(); }, 2200);
+  }
+
+  /* ---------- 颜色 / 图标（零网络请求） ---------- */
+  var PALETTE = ['#ef4444', '#f97316', '#f59e0b', '#22c55e', '#10b981', '#06b6d4', '#3b82f6', '#6366f1', '#8b5cf6', '#d946ef', '#ec4899', '#64748b'];
+  function hashColor(str) {
+    var h = 0;
+    for (var i = 0; i < str.length; i += 1) h = (h * 31 + str.charCodeAt(i)) >>> 0;
+    return PALETTE[h % PALETTE.length];
+  }
+  function initial(title) {
+    var s = String(title || '?').trim();
+    if (!s) return '?';
+    if (/^[a-zA-Z]/.test(s)) return s.slice(0, 2).toUpperCase();
+    return s.slice(0, 1);
+  }
+  function iconNode(item, isFolder) {
+    var ic = (item && item.icon) || {};
+    if (ic.type === 'custom' && ic.value) {
+      return el('span', { class: 'icon' }, [el('img', { src: ic.value, alt: '' })]);
+    }
+    if (ic.type === 'text' && ic.value) {
+      return el('span', { class: 'icon', style: 'background:' + (ic.bg || hashColor(ic.value)), text: String(ic.value).slice(0, 2) });
+    }
+    if (isFolder) return el('span', { class: 'icon', text: '📁' });
+    var title = (item && item.title) || '';
+    return el('span', { class: 'icon', style: 'background:' + hashColor(title + ((item && item.url) || '')), text: initial(title) });
+  }
+
+  /* ---------- 归一化导入数据 ---------- */
+  function normalize(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    var groups = Array.isArray(raw.groups) ? raw.groups.filter(function (g) { return g && g.id; }) : [];
+    if (!groups.length) return null;
+    var links = Array.isArray(raw.links) ? raw.links : [];
+    var widgets = Array.isArray(raw.widgets) ? raw.widgets : [];
+    return {
+      groups: groups,
+      links: links,
+      widgets: widgets,
+      activeGroupId: raw.activeGroupId,
+      settings: raw.settings || {}
+    };
+  }
+
+  function sample() {
+    return normalize({
+      groups: [{ id: 'g1', name: '常用' }, { id: 'g2', name: '开发' }],
+      activeGroupId: 'g1',
+      links: [
+        { id: 's1', groupId: 'g1', title: 'GitHub', url: 'https://github.com' },
+        { id: 's2', groupId: 'g1', title: '掘金', url: 'https://juejin.cn' },
+        { id: 's3', groupId: 'g1', kind: 'folder', title: '工作资料', children: [{ id: 'c1', title: '语雀', url: 'https://www.yuque.com' }, { id: 'c2', title: '飞书', url: 'https://www.feishu.cn' }] },
+        { id: 's4', groupId: 'g2', title: 'MDN', url: 'https://developer.mozilla.org' },
+        { id: 's5', groupId: 'g2', title: 'Stack Overflow', url: 'https://stackoverflow.com' }
+      ],
+      widgets: [],
+      settings: { theme: 'auto', showLabels: 'always' }
+    });
+  }
+
+  /* ---------- 主题 ---------- */
+  var manualTheme = '';
+  function applyTheme() {
+    var mode = manualTheme || (state.data && state.data.settings && state.data.settings.theme) || 'dark';
+    if (mode === 'auto') mode = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+    document.documentElement.dataset.theme = mode === 'light' ? 'light' : 'dark';
+  }
+
+  /* ---------- 渲染 ---------- */
+  function groupItems(gid) {
+    var q = state.query.trim().toLowerCase();
+    return state.data.links.filter(function (l) {
+      if (l.groupId !== gid) return false;
+      if (!q) return true;
+      var hay = ((l.title || '') + ' ' + (l.url || '')).toLowerCase();
+      if (hay.indexOf(q) >= 0) return true;
+      if (l.kind === 'folder') {
+        return (l.children || []).some(function (c) { return ((c.title || '') + ' ' + (c.url || '')).toLowerCase().indexOf(q) >= 0; });
+      }
+      return false;
+    }).sort(function (a, b) { return (a.order || 0) - (b.order || 0); });
+  }
+
+  function openFolder(folder) {
+    var root = $('modal-root');
+    root.textContent = '';
+    var rows = (folder.children || []).map(function (c) {
+      return el('a', { class: 'modal-row', href: c.url || '#', target: '_blank', rel: 'noopener noreferrer' }, [
+        el('span', { text: c.title || c.url }),
+        el('small', { text: (c.url || '').replace(/^https?:\/\//, '').slice(0, 40) })
+      ]);
+    });
+    if (!rows.length) rows.push(el('div', { class: 'modal-row' }, [el('span', { text: '空文件夹' })]));
+    var modal = el('div', { class: 'modal' }, [
+      el('div', { class: 'modal-head' }, [
+        el('span', { text: '📁 ' + (folder.title || '文件夹') }),
+        el('button', { class: 'btn', type: 'button', text: '关闭', onclick: function () { root.textContent = ''; } })
+      ]),
+      el('div', { class: 'modal-list' }, rows)
+    ]);
+    root.appendChild(el('div', { class: 'modal-mask', onclick: function (e) { if (e.target.classList.contains('modal-mask')) root.textContent = ''; } }, [modal]));
+  }
+
+  function render() {
+    applyTheme();
+    var groupsEl = $('groups');
+    var grid = $('grid');
+    var meta = $('meta');
+    groupsEl.textContent = '';
+    grid.textContent = '';
+    meta.textContent = '';
+
+    if (!state.data) {
+      meta.textContent = '尚未导入配置';
+      grid.appendChild(el('div', { class: 'empty', style: 'grid-column:1/-1' }, [
+        el('h2', { text: '导入你的 TinyTab 配置，离线浏览图标' }),
+        el('p', { text: '点击右上角「导入 TinyTab JSON」，或直接把导出的 JSON 文件拖到本页。' }),
+        el('p', { text: '也可以先点「加载示例」看看效果。' }),
+        el('p', { class: 'drop-hint', text: '数据只在本页内存里解析，不上传、不落盘。' })
+      ]));
+      return;
+    }
+
+    var groups = state.data.groups;
+    var active = groups.some(function (g) { return g.id === state.groupId; }) ? state.groupId : (groups.some(function (g) { return g.id === state.data.activeGroupId; }) ? state.data.activeGroupId : groups[0].id);
+    state.groupId = active;
+
+    groups.forEach(function (g) {
+      var count = state.data.links.filter(function (l) { return l.groupId === g.id; }).length;
+      groupsEl.appendChild(el('button', {
+        class: 'group-tab' + (g.id === active ? ' is-active' : ''),
+        type: 'button',
+        text: g.name + '（' + count + '）',
+        onclick: function () { state.groupId = g.id; render(); }
+      }));
+    });
+
+    var items = groupItems(active);
+    var wCount = state.data.widgets.filter(function (w) { return w.groupId === active; }).length;
+    meta.textContent = '共 ' + items.length + ' 项' + (wCount ? ' · 该分组含 ' + wCount + ' 个小组件（网页版仅展示图标）' : '') + (state.query ? ' · 已按“' + state.query + '”筛选' : '');
+
+    if (!items.length) {
+      grid.appendChild(el('div', { class: 'empty', style: 'grid-column:1/-1' }, [
+        el('h2', { text: state.query ? '没有匹配的图标' : '这个分组还没有图标' }),
+        el('p', { text: state.query ? '换个关键词试试。' : '回到扩展里添加链接，再重新导出 JSON 导入。' })
+      ]));
+      return;
+    }
+
+    items.forEach(function (item) {
+      if (item.kind === 'folder') {
+        var n = (item.children || []).length;
+        grid.appendChild(el('button', {
+          class: 'tile folder',
+          type: 'button',
+          title: '点击查看文件夹内的 ' + n + ' 个链接',
+          onclick: function () { openFolder(item); }
+        }, [iconNode(item, true), el('span', { class: 'label', text: item.title + '（' + n + '）' })]));
+        return;
+      }
+      grid.appendChild(el('a', {
+        class: 'tile',
+        href: item.url || '#',
+        target: '_blank',
+        rel: 'noopener noreferrer',
+        title: item.url || ''
+      }, [iconNode(item, false), el('span', { class: 'label', text: item.title || item.url })]));
+    });
+  }
+
+  /* ---------- 导入 ---------- */
+  function importText(text) {
+    var raw;
+    try { raw = JSON.parse(text); } catch (e) { toast('JSON 解析失败：' + e.message); return; }
+    var data = normalize(raw);
+    if (!data) { toast('这不是 TinyTab 导出的配置（缺少 groups）'); return; }
+    state.data = data;
+    state.groupId = '';
+    state.query = '';
+    $('search').value = '';
+    manualTheme = '';
+    render();
+    toast('已导入：' + data.groups.length + ' 个分组 / ' + data.links.length + ' 个图标');
+  }
+
+  $('btn-import').addEventListener('click', function () { $('file').click(); });
+  $('file').addEventListener('change', function (e) {
+    var f = e.target.files && e.target.files[0];
+    if (!f) return;
+    f.text().then(importText);
+    e.target.value = '';
+  });
+  $('btn-sample').addEventListener('click', function () {
+    state.data = sample();
+    state.groupId = '';
+    state.query = '';
+    $('search').value = '';
+    manualTheme = '';
+    render();
+    toast('已加载示例数据');
+  });
+  $('btn-theme').addEventListener('click', function () {
+    var cur = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
+    manualTheme = cur === 'light' ? 'dark' : 'light';
+    applyTheme();
+  });
+  $('search').addEventListener('input', function (e) {
+    state.query = e.target.value || '';
+    render();
+  });
+
+  // 拖入 JSON 文件
+  document.addEventListener('dragover', function (e) { e.preventDefault(); });
+  document.addEventListener('drop', function (e) {
+    e.preventDefault();
+    var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (!f) return;
+    f.text().then(importText);
+  });
+
+  // 处理常见错误提示
+  window.addEventListener('error', function (e) { if (e && e.message) console.error('[TinyTab web]', e.message); });
+
+  applyTheme();
+  render();
+})();
+</script>
+</body>
+</html>

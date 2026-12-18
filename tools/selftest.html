@@ -1,0 +1,1114 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>TinyTab 自测</title>
+<style>
+  body { margin: 0; background: #0b1220; color: #e2e8f0; font: 15px/1.55 ui-monospace, Consolas, monospace; padding: 14px 18px; }
+  h1 { font-size: 16px; margin: 0 0 10px; letter-spacing: .08em; color: #94a3b8; font-weight: 600; }
+  #out { margin: 0; white-space: pre-wrap; font-size: 15px; }
+  .ok { color: #22c55e; }
+  .fail { color: #f87171; font-weight: 700; }
+  .dim { color: #64748b; }
+  iframe { position: fixed; left: -2500px; top: 0; width: 1360px; height: 860px; border: 0; }
+</style>
+</head>
+<body>
+<h1>TINYTAB SELFTEST</h1>
+<pre id="out">running…</pre>
+<iframe id="frame" src="../newtab.html"></iframe>
+<script>
+const out = document.getElementById('out');
+const lines = [];
+let pass = 0;
+let fail = 0;
+
+function log(ok, msg) {
+  if (ok) pass += 1; else fail += 1;
+  lines.push(`<span class="${ok ? 'ok' : 'fail'}">${ok ? 'PASS' : 'FAIL'}</span> ${msg}`);
+  out.innerHTML = lines.join('\n');
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function must(cond, msg) {
+  log(!!cond, msg);
+  return !!cond;
+}
+
+async function run() {
+  const frame = document.getElementById('frame');
+  await new Promise((r) => frame.addEventListener('load', r, { once: true }));
+  // 等待本地壁纸 IndexedDB 预热与首屏渲染完成（最多 3 秒）
+  for (let i = 0; i < 30; i += 1) {
+    if (frame.contentDocument && frame.contentDocument.documentElement.classList.contains('tt-ready')) break;
+    await sleep(100);
+  }
+  await sleep(300);
+
+  const d = frame.contentDocument;
+  const w = frame.contentWindow;
+  if (!d || !d.getElementById('grid')) {
+    log(false, '无法访问 iframe 文档');
+    return;
+  }
+
+  // 1. 首屏
+  let tiles = d.querySelectorAll('#grid .tile');
+  must(tiles.length >= 8, `首屏渲染 ${tiles.length} 个图标`);
+  must(d.querySelectorAll('#grid .add-tile').length === 1, '存在「添加」磁贴');
+  must(d.querySelectorAll('.group-tab').length === 5, `默认 5 个预置分组（B12）`);
+  must(d.getElementById('clock-time').textContent.includes(':'), '时钟已渲染');
+  must(d.getElementById('engine-btn').textContent.length > 0, '搜索引擎图标已渲染');
+  must(d.body.classList.contains('ink-light'), '深色壁纸 → 浅色文字（ink-light）');
+  must(d.documentElement.classList.contains('tt-ready'), '首屏就绪类 tt-ready 已添加');
+  must(w.getComputedStyle(d.body).backgroundColor === 'rgba(0, 0, 0, 0)', '首屏 body 透明，不遮挡 html 壁纸兜底背景');
+  must(d.getElementById('wallpaper').style.backgroundColor === 'transparent', '壁纸层透明承托，图片解码前不露出浅色底');
+  const newtabSource = await (await fetch('../newtab.html')).text();
+  must(/<html[^>]+background-color:#0f172a/.test(newtabSource) && /root\.style\.setProperty\('--wp-dim'/.test(newtabSource), '新标签页首帧深色兜底与遮罩强度内联前置');
+  const paint = JSON.parse(w.localStorage.getItem('tinytab.paint') || 'null');
+  must(!!paint && paint.theme === 'auto' && !!paint.wallpaper && typeof paint.wallpaper.dim === 'number', '首屏绘制快照已镜像到 localStorage');
+  must(!!d.getElementById('btn-store'), '顶栏存在组件商城入口按钮');
+
+  // 2. 添加链接（C1/C2）
+  d.querySelector('#grid .add-tile').click();
+  await sleep(200);
+  must(d.getElementById('modal').classList.contains('is-open'), '点击「添加」打开弹窗');
+  must(d.querySelectorAll('.site-item').length > 5, `站点库列出 ${d.querySelectorAll('.site-item').length} 条`);
+
+  const siteSearch = d.getElementById('dlg-site');
+  siteSearch.value = 'git';
+  siteSearch.dispatchEvent(new w.Event('input', { bubbles: true }));
+  await sleep(80);
+  must(d.querySelectorAll('.site-item').length >= 2, '站点库可搜索过滤');
+
+  const first = d.querySelector('.site-item');
+  const siteName = first ? first.querySelector('span:not(.mini)').textContent.trim() : '';
+  if (first) first.click();
+  await sleep(80);
+  must(d.getElementById('dlg-name').value === siteName, `点选站点自动填名称（${siteName}）`);
+  must(d.getElementById('dlg-url').value.startsWith('https://'), '点选站点自动填网址');
+
+  d.getElementById('dlg-name').value = '示例站点';
+  d.getElementById('dlg-url').value = 'example.com';
+  const before = d.querySelectorAll('#grid .tile').length;
+  d.querySelector('.modal .btn-primary').click();
+  await sleep(250);
+  const after = d.querySelectorAll('#grid .tile').length;
+  must(after === before + 1, `保存后图标 ${before} → ${after}`);
+  must(!d.getElementById('modal').classList.contains('is-open'), '保存后弹窗关闭');
+  const labels = [...d.querySelectorAll('#grid .tile .label')].map((n) => n.textContent);
+  must(labels.includes('示例站点'), '新图标出现在栅格中');
+
+  // 3. 新建分组（B8）
+  d.querySelector('.group-add').click();
+  await sleep(200);
+  must(d.getElementById('modal').classList.contains('is-open'), '新建分组弹窗打开');
+  const promptInput = d.getElementById('prompt-input');
+  promptInput.value = '测试组';
+  d.querySelector('#modal form').requestSubmit();
+  await sleep(250);
+  must(d.querySelectorAll('.group-tab').length === 6, '分组数变为 6（5 预置 + 测试组）');
+  must(d.querySelector('.group-tab[aria-selected="true"]').textContent === '测试组', '新建后自动切到新分组');
+  must(d.querySelectorAll('#grid .tile').length === 0, '新分组为空（只剩添加磁贴）');
+
+  // 4. 拖到分组（B4）：把「常用」里的图标拖到「测试组」
+  const commonTab = [...d.querySelectorAll('.group-tab')].find((t) => t.textContent === '常用');
+  const testTab = [...d.querySelectorAll('.group-tab')].find((t) => t.textContent === '测试组');
+  commonTab.click();
+  await sleep(150);
+  const dragTile = d.querySelector('#grid .tile');
+  const dt = new w.DataTransfer();
+  dt.setData('text/plain', dragTile.dataset.id);
+  const dropEvt = new w.Event('drop', { bubbles: true, cancelable: true });
+  Object.defineProperty(dropEvt, 'dataTransfer', { value: dt });
+  testTab.dispatchEvent(dropEvt);
+  await sleep(250);
+  testTab.click();
+  await sleep(150);
+  const inTest = [...d.querySelectorAll('#grid .tile .label')].map((n) => n.textContent);
+  must(inTest.length >= 1, `拖到分组后测试组有 ${inTest.length} 个图标`);
+  must(d.querySelectorAll('#grid .tile').length < 9, '源分组图标数减少');
+
+  // 5. 右键菜单（C15）
+  const tile = d.querySelector('#grid .tile');
+  if (tile) {
+    const evt = new w.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 300, clientY: 300 });
+    tile.dispatchEvent(evt);
+    await sleep(150);
+    const menu = d.getElementById('menu');
+    const menuItems = [...menu.querySelectorAll('.menu-item')];
+    const menuLabels = menuItems.map((b) => b.textContent.trim());
+    must(!menu.hidden && menuItems.length === 4, `图标右键菜单精简为 ${menuItems.length} 项`);
+    must(
+      menuLabels.some((t) => t.startsWith('编辑')) &&
+        menuLabels.some((t) => t.startsWith('复制链接')) &&
+        menuLabels.some((t) => t.includes('收进文件夹')) &&
+        menuLabels.some((t) => t.startsWith('删除')),
+      '图标右键保留 编辑 / 复制链接 / 收进文件夹 / 删除'
+    );
+    must(
+      !menuItems.some((b) => /^(打开|在新标签页打开|重新获取图标|改用|上移|下移)/.test(b.textContent.trim())),
+      '图标右键已移除有其它入口的重复项'
+    );
+    const editItem = menuItems.find((b) => b.textContent.startsWith('编辑'));
+    if (editItem) editItem.click();
+    await sleep(200);
+    must(d.getElementById('modal').classList.contains('is-open'), '菜单「编辑」打开弹窗');
+    must(d.getElementById('dlg-name').value.length > 0, '编辑弹窗回填名称');
+    d.querySelector('.modal-foot .btn').click();
+    await sleep(220);
+  }
+
+  // 6. 备忘录（E12）：空白右键只留创建类入口，组件从组件商城添加
+  const menuBlank = new w.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 600, clientY: 700 });
+  d.body.dispatchEvent(menuBlank);
+  await sleep(120);
+  const blankItems = [...d.querySelectorAll('#menu .menu-item')];
+  const blankLabels = blankItems.map((b) => b.textContent.trim());
+  must(blankItems.length === 3, `空白右键菜单精简为 ${blankItems.length} 项`);
+  must(
+    blankLabels.some((t) => t.startsWith('添加链接')) &&
+      blankLabels.some((t) => t.startsWith('添加组件')) &&
+      blankLabels.some((t) => t.startsWith('新建文件夹')),
+    '空白右键只保留创建类入口'
+  );
+  must(
+    !blankItems.some((b) => /壁纸库|设置|添加备忘录|一键整理|极简|随机换/.test(b.textContent)),
+    '空白右键已移除导航 / 设置等重复项'
+  );
+  const addWidget = blankItems.find((b) => b.textContent.startsWith('添加组件'));
+  if (addWidget) addWidget.click();
+  await sleep(280);
+  const memoAdd = d.querySelector('#store-panel .store-card[data-type="memo"] .store-add');
+  must(!!memoAdd, '空白菜单可进入组件商城并找到备忘录');
+  if (memoAdd) memoAdd.click();
+  await sleep(260);
+  const closeStoreBtn = d.querySelector('#store-panel [aria-label="关闭组件商城"]');
+  if (closeStoreBtn) closeStoreBtn.click();
+  await sleep(320);
+  must(d.querySelectorAll('#grid .tile.widget').length === 1, '备忘录组件已加入栅格');
+  const ta = d.querySelector('#grid .tile.widget textarea');
+  if (ta) {
+    ta.value = '明天 10 点评审';
+    ta.dispatchEvent(new w.Event('input', { bubbles: true }));
+    await sleep(600);
+    const saved = JSON.parse(w.localStorage.getItem('tinytab.config'));
+    must(saved.widgets.some((x) => x.data && x.data.text === '明天 10 点评审'), '备忘录输入后自动保存到配置');
+    must(d.querySelector('#grid .tile.widget .widget-size') !== null, '备忘录带尺寸按钮（B2）');
+  }
+
+  // 7. 设置抽屉
+  d.getElementById('btn-settings').click();
+  await sleep(300);
+  must(d.getElementById('drawer').classList.contains('is-open'), '设置抽屉打开');
+  must(d.querySelectorAll('#drawer .section').length >= 6, `设置分区 ${d.querySelectorAll('#drawer .section').length} 个`);
+  const navItems = [...d.querySelectorAll('#drawer .settings-nav-item')];
+  must(navItems.length === 11 && !!d.querySelector('#drawer .drawer-sub'), `设置双栏导航 ${navItems.length} 项 + 副标题`);
+  must(!!d.getElementById('settings-sec-0') && !!d.getElementById('settings-sec-10'), '设置分区带锚点 id');
+  const navWall = navItems.find((b) => b.textContent === '壁纸');
+  if (navWall) navWall.click();
+  await sleep(100);
+  must(
+    !!navWall && navWall.classList.contains('is-active') && d.querySelectorAll('#drawer .settings-nav-item.is-active').length === 1,
+    '点击设置导航高亮对应分区'
+  );
+  const visibleSections = [...d.querySelectorAll('#drawer .section')].filter((s) => !s.hidden);
+  must(visibleSections.length === 1, 'iTab 式单分区切换：右侧只显示当前分区卡片');
+  must(
+    w.innerWidth <= 720 || w.getComputedStyle(d.querySelector('#drawer .settings-layout')).flexDirection === 'row',
+    '设置抽屉为左侧导航 + 右侧内容双栏布局'
+  );
+  const navEl = d.querySelector('#drawer .settings-nav');
+  must(
+    navEl.getAttribute('role') === 'tablist' && navWall.getAttribute('role') === 'tab',
+    '设置导航为可访问的 tab 切换组'
+  );
+  const visibleDesc = d.querySelector('#drawer .section:not([hidden]) .row .row-desc');
+  must(!visibleDesc || w.getComputedStyle(visibleDesc).display === 'none', '设置行说明已精简隐藏（保持紧凑列表）');
+  must(parseFloat(w.getComputedStyle(d.getElementById('drawer')).width) <= 620, '设置抽屉宽度收紧为 iTab 式窄面板（≤620px）');
+  if (navItems[0]) navItems[0].click();
+  await sleep(80);
+  const lightBtn = [...d.querySelectorAll('#drawer [data-seg="theme"] button')].find((b) => b.dataset.value === 'light');
+  lightBtn.click();
+  await sleep(250);
+  must(d.documentElement.dataset.theme === 'light', '主题切换为浅色生效');
+  const paintAfterTheme = JSON.parse(w.localStorage.getItem('tinytab.paint') || 'null');
+  must(!!paintAfterTheme && paintAfterTheme.theme === 'light', '主题变化同步更新首屏绘制快照');
+  must(d.body.classList.contains('ink-light'), '浅色主题 + 深色壁纸仍用浅字');
+  const dim = d.querySelector('#drawer input[type="range"]');
+  dim.value = '60';
+  dim.dispatchEvent(new w.Event('input', { bubbles: true }));
+  await sleep(200);
+  must(Number(d.getElementById('wallpaper-dim').style.opacity) === 0.6, '遮罩浓度联动壁纸层');
+
+  const wpBtn = [...d.querySelectorAll('#drawer [data-seg="wallpaper"] button')].find((b) => b.dataset.value === 'color');
+  wpBtn.click();
+  await sleep(200);
+  must(!d.querySelector('#drawer [data-wp="color"]').hidden, '切到纯色壁纸时颜色控件可见');
+  must(d.querySelector('#drawer [data-wp="gradient"]').hidden, '渐变控件已隐藏');
+
+  // 8. 极简模式
+  d.getElementById('drawer-backdrop').click();
+  await sleep(250);
+  must(!d.getElementById('drawer').classList.contains('is-open'), '点遮罩关闭抽屉');
+  const mini = [...d.querySelectorAll('#drawer [data-toggle="minimal"]')];
+  // 抽屉已关，改用快捷键 ',' 再开
+  d.getElementById('btn-settings').click();
+  await sleep(250);
+  d.querySelector('#drawer [data-toggle="minimal"]').click();
+  await sleep(250);
+  must(d.body.classList.contains('minimal'), '极简模式开启');
+  must(!d.getElementById('minimal-exit').hidden, '极简退出按钮出现');
+  const esc = new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true });
+  d.dispatchEvent(esc);
+  await sleep(220);
+  must(!d.getElementById('drawer').classList.contains('is-open'), 'Esc 关闭抽屉');
+  d.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  await sleep(220);
+  must(!d.body.classList.contains('minimal'), '再按 Esc 退出极简模式');
+
+  // 9. 数据导出结构
+  const exported = JSON.parse(w.localStorage ? '{}' : '{}');
+  void exported;
+  const cfgText = d.getElementById('drawer').textContent;
+  must(cfgText.includes('WebDAV'), '设置里显示 WebDAV 同步分区');
+
+  /* ======================= M2 ======================= */
+  const mod = (name) => w.eval(`import(${JSON.stringify(new URL('../js/' + name, location.href).href)})`);
+  async function waitUntil(fn, ms = 1500, step = 40) {
+    const t0 = Date.now();
+    while (Date.now() - t0 < ms) {
+      let hit = false;
+      try { hit = !!fn(); } catch { hit = false; }
+      if (hit) return true;
+      await sleep(step);
+    }
+    try { return !!fn(); } catch { return false; }
+  }
+
+  // 10. 运行期模块（与 main.js 共用同一实例）
+  const storeMod = await mod('store.js');
+  const sbMod = await mod('searchbox.js');
+  const dlgMod = await mod('dialog.js');
+  must(!!storeMod && !!sbMod && !!dlgMod, '可在测试页取得运行中的模块实例');
+  const S = () => storeMod.get();
+  const sInput = d.getElementById('search-input');
+
+  // 11. 搜索下拉：算式 / 网址 / 搜索 / Tab 切引擎 / 历史（D3/D5/D8/D11）
+  sInput.focus();
+  sInput.value = '12*3+4';
+  sInput.dispatchEvent(new w.Event('input', { bubbles: true }));
+  await waitUntil(() => d.querySelector('#search-panel .search-item-calc'), 1200);
+  const calcRow = d.querySelector('#search-panel .search-item-calc');
+  must(!!calcRow && calcRow.textContent.includes('= 40'), '算式输入显示结果 12*3+4 = 40');
+  must(!!calcRow && calcRow.textContent.includes('复制'), '算例行提示 ⏎ 复制结果');
+
+  sInput.value = 'github.com/explore';
+  sInput.dispatchEvent(new w.Event('input', { bubbles: true }));
+  await waitUntil(() => d.querySelector('#search-panel .search-item-url'), 1200);
+  const urlRow = d.querySelector('#search-panel .search-item-url');
+  must(!!urlRow && urlRow.textContent.includes('https://github.com/explore'), '域名输入识别为「打开网址」');
+
+  sInput.value = '新标签页 插件';
+  sInput.dispatchEvent(new w.Event('input', { bubbles: true }));
+  await waitUntil(() => d.querySelector('#search-panel .search-item-search'), 1200);
+  const sRow = d.querySelector('#search-panel .search-item-search');
+  must(!!sRow && sRow.textContent.includes('用 必应 搜索'), `普通输入显示「用 必应 搜索」（实际：${sRow ? sRow.textContent.slice(0, 60) : 'null'} / engine=${S().settings.searchEngine} / panel=${d.getElementById('search-panel').className}）`);
+
+  const engineBefore = d.getElementById('engine-btn').textContent;
+  sInput.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+  await sleep(250);
+  const engineAfter = d.getElementById('engine-btn').textContent;
+  must(engineAfter !== engineBefore && S().settings.searchEngine === 'google', `Tab 切换引擎 ${engineBefore} → ${engineAfter}`);
+  const sRow2 = d.querySelector('#search-panel .search-item-search');
+  must(!!sRow2 && sRow2.textContent.includes('Google'), `切换后搜索行同步为新引擎（实际：${sRow2 ? sRow2.textContent.slice(0, 60) : 'null'} / panel=${d.getElementById('search-panel').className}）`);
+  sInput.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true }));
+  await sleep(200);
+  must(S().settings.searchEngine === 'bing', 'Shift+Tab 切回必应');
+
+  sInput.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  await sleep(150);
+  must(d.getElementById('search-panel').hidden, 'Esc 关闭搜索下拉');
+  must(sInput.value === '新标签页 插件', 'Esc 不丢输入内容');
+
+  sInput.value = '新标签页 插件';
+  sInput.dispatchEvent(new w.Event('input', { bubbles: true }));
+  await waitUntil(() => d.querySelector('#search-panel.is-open .search-item'), 1200);
+  sInput.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+  await sleep(80);
+  must(d.querySelectorAll('#search-panel .search-item.is-active').length === 1, '方向键移动高亮项');
+
+  sbMod.addHistory('第一搜索');
+  sbMod.addHistory('第二搜索');
+  sInput.value = '';
+  sInput.dispatchEvent(new w.Event('input', { bubbles: true }));
+  await waitUntil(() => d.querySelector('#search-panel .search-item-history'), 1200);
+  const hRows = [...d.querySelectorAll('#search-panel .search-item-history')].map((n) => n.textContent);
+  must(hRows.length === 2 && hRows[0].includes('第二搜索'), '空输入显示历史（最近在前）');
+  must(d.querySelector('#search-panel .search-panel-foot') !== null, '历史面板带本机说明');
+  await sbMod.clearHistory();
+  sInput.value = '';
+  sInput.dispatchEvent(new w.Event('input', { bubbles: true }));
+  await sleep(250);
+  must(d.getElementById('search-panel').hidden, '清空历史后空输入不再弹面板');
+  sInput.blur();
+  await sleep(250);
+
+  // 12. 联想开关（D4：默认关，可开启）
+  must(S().settings.showSuggest === false, '联想默认关闭');
+  storeMod.setSetting('showSuggest', true);
+  await sleep(120);
+  must(S().settings.showSuggest === true, '联想开关可写入');
+  storeMod.setSetting('showSuggest', false);
+
+  // 13. 图标定制：图标库 + 大尺寸 + 横条 + 背景色 + 缩放（C6/C10/C11/C12）
+  const tabBtn = (label) => [...d.querySelectorAll('.icon-tabs .icon-tab')].find((b) => b.textContent === label);
+  d.querySelector('#grid .add-tile').click();
+  await sleep(250);
+  must(d.getElementById('modal').classList.contains('wide'), '添加弹窗为宽版（含图标定制区）');
+  d.getElementById('dlg-name').value = '定制图标';
+  d.getElementById('dlg-url').value = 'custom.example.com';
+  tabBtn('图标库').click();
+  await sleep(100);
+  must(d.querySelectorAll('.icon-grid .lib-item').length >= 5, `图标库当前分类 ${d.querySelectorAll('.icon-grid .lib-item').length} 个图标`);
+  must(d.querySelectorAll('.lib-cats .chip').length === 8, `图标库 ${d.querySelectorAll('.lib-cats .chip').length} 个分类`);
+  d.querySelectorAll('.lib-cats .chip')[3].click();
+  await sleep(80);
+  d.querySelector('.icon-grid .lib-item').click();
+  await sleep(80);
+  must(d.querySelector('.icon-grid .lib-item.is-active') !== null, '选中图标库图标高亮');
+  const segBtn = (val) => [...d.querySelectorAll('.icon-appearance .segmented button')].find((b) => b.dataset.value === val);
+  segBtn('lg').click();
+  await sleep(60);
+  segBtn('2').click();
+  await sleep(60);
+  d.querySelector('.icon-appearance .swatch[title="背景色 1"]').click();
+  await sleep(60);
+  must(d.querySelector('.icon-preview.size-lg.wide') !== null, '预览同步为大尺寸 + 横条');
+  must(d.querySelector('.icon-preview .icon').dataset.kind === 'lib', '预览渲染为图标库 SVG');
+  const zoomInput = d.querySelector('.icon-appearance input[type="range"]');
+  zoomInput.value = '130';
+  zoomInput.dispatchEvent(new w.Event('input', { bubbles: true }));
+  await sleep(60);
+  must(d.querySelector('.zoom-val').textContent === '130%', '缩放滑杆联动百分比');
+  d.querySelector('.modal .btn-primary').click();
+  await sleep(300);
+  const customLink = S().links.find((l) => l.title === '定制图标');
+  must(!!customLink && customLink.icon.type === 'lib' && customLink.icon.size === 'lg' && customLink.icon.width === 2 && customLink.icon.bg === '#2563eb' && customLink.icon.zoom === 130, '保存后图标配置完整（lib / lg / 横条 / #2563eb / 130）');
+  const customTile = [...d.querySelectorAll('#grid .tile')].find((t) => t.querySelector('.label') && t.querySelector('.label').textContent === '定制图标');
+  must(!!customTile && customTile.classList.contains('size-lg') && customTile.classList.contains('wide'), '栅格磁贴带 size-lg + wide 类');
+  must(!!customTile && customTile.querySelector('.icon[data-kind="lib"] svg') !== null, '磁贴内渲染出内联 SVG 图标');
+
+  // 13b. 二次编辑：文字图标 + 透明背景（C10/C23）
+  dlgMod.openLinkDialog({ mode: 'edit', link: S().links.find((l) => l.title === '定制图标') });
+  await sleep(250);
+  tabBtn('文字').click();
+  await sleep(100);
+  const txt = d.getElementById('dlg-icon-text');
+  txt.value = '签';
+  txt.dispatchEvent(new w.Event('input', { bubbles: true }));
+  await sleep(60);
+  d.querySelector('.icon-appearance .swatch[title="透明"]').click();
+  await sleep(60);
+  d.querySelector('.modal .btn-primary').click();
+  await sleep(300);
+  const edited = S().links.find((l) => l.title === '定制图标');
+  must(edited.icon.type === 'text' && edited.icon.value === '签' && edited.icon.bg === 'transparent', '编辑弹窗：文字图标 + 透明背景');
+  const editedTile = [...d.querySelectorAll('#grid .tile')].find((t) => t.querySelector('.label') && t.querySelector('.label').textContent === '定制图标');
+  const editedIcon = editedTile.querySelector('.icon');
+  must(editedIcon.dataset.kind === 'text' && editedIcon.style.background === 'transparent' && editedIcon.textContent === '签', '透明背景文字图标渲染正确');
+
+  // 13c. 上传页入口（C8/C9）
+  dlgMod.openLinkDialog({ mode: 'edit', link: S().links.find((l) => l.title === '定制图标') });
+  await sleep(250);
+  tabBtn('上传').click();
+  await sleep(100);
+  const upBtns = [...d.querySelectorAll('.icon-tab-body .btn')].map((b) => b.textContent);
+  must(upBtns.includes('上传图片') && upBtns.includes('上传 SVG'), '上传页提供 图片 / SVG 两个入口');
+  must(d.querySelector('#dlg-icon-file') !== null && d.querySelector('#dlg-icon-svg') !== null, '上传控件为本地文件选择（不联网）');
+  d.querySelector('.modal .icon-btn').click();
+  await sleep(260);
+
+  // 14. 设置抽屉 M2 控件（I2/I6/I7/I8/I4）
+  d.getElementById('btn-settings').click();
+  await sleep(320);
+  must(d.querySelectorAll('#drawer .section').length === 11, `设置分区 ${d.querySelectorAll('#drawer .section').length} 个（M3：含壁纸 / 实验功能）`);
+  const drawerText = d.getElementById('drawer').textContent;
+  must(drawerText.includes('布局与图标') && drawerText.includes('时间日期') && drawerText.includes('备份与恢复') && drawerText.includes('侧边栏') && drawerText.includes('壁纸') && drawerText.includes('实验功能'), '设置分区标题齐全');
+
+  // 14.1 时间日期
+  d.querySelector('#drawer [data-toggle="clockSeconds"]').click();
+  await sleep(220);
+  must(/^\d{2}:\d{2}:\d{2}$/.test(d.getElementById('clock-time').textContent), '开启秒后时钟显示 HH:MM:SS');
+  d.querySelector('#drawer [data-toggle="clockSeconds"]').click();
+  await sleep(180);
+  const segClick = (seg, val) => {
+    const b = [...d.querySelectorAll(`#drawer [data-seg="${seg}"] button`)].find((x) => x.dataset.value === val);
+    if (b) b.click();
+    return !!b;
+  };
+  segClick('dateFormat', 'iso');
+  await sleep(220);
+  must(/^\d{4}-\d{2}-\d{2} 周/.test(d.getElementById('clock-date').textContent), '日期格式切到 ISO');
+  segClick('dateFormat', 'cn');
+  await sleep(180);
+  d.querySelector('#drawer [data-toggle="showDate"]').click();
+  await sleep(200);
+  must(d.getElementById('clock-date').textContent === '', '关闭日期后不显示日期');
+  d.querySelector('#drawer [data-toggle="showDate"]').click();
+  await sleep(180);
+
+  // 14.2 布局与图标
+  segClick('layout', 'free');
+  await sleep(280);
+  must(S().settings.layout === 'free' && d.getElementById('grid').classList.contains('free'), '切换自由布局生效');
+  let freeTiles = [...d.querySelectorAll('#grid .tile')];
+  must(freeTiles.length > 0 && freeTiles.every((t) => t.style.gridColumn.includes('span')), '自由布局下磁贴都有显式列位置');
+  const colsRange = d.querySelector('#drawer [aria-label="网格列数"]');
+  colsRange.value = '6';
+  colsRange.dispatchEvent(new w.Event('input', { bubbles: true }));
+  colsRange.dispatchEvent(new w.Event('change', { bubbles: true }));
+  await sleep(280);
+  must(S().settings.columns === 6, '列数改为 6');
+  const tilesAfterCols = [...d.querySelectorAll('#grid .tile')];
+  const colOk = tilesAfterCols.every((t) => {
+    const m = /^(\d+) \/ span (\d+)$/.exec(t.style.gridColumn);
+    return !!m && Number(m[1]) + Number(m[2]) - 1 <= 6;
+  });
+  must(colOk, '列数 6 时所有磁贴都在 6 列内');
+  colsRange.value = '8';
+  colsRange.dispatchEvent(new w.Event('input', { bubbles: true }));
+  colsRange.dispatchEvent(new w.Event('change', { bubbles: true }));
+  await sleep(250);
+  must(S().settings.columns === 8, '列数恢复为 8');
+
+  segClick('showLabels', 'never');
+  await sleep(220);
+  must(d.body.dataset.labels === 'never', '图标文字「从不」生效');
+  segClick('showLabels', 'hover');
+  await sleep(200);
+  must(d.body.dataset.labels === 'hover', '图标文字「悬停」生效');
+  segClick('showLabels', 'always');
+  await sleep(180);
+  segClick('labelLines', '2');
+  await sleep(220);
+  must(d.body.dataset.labelLines === '2', '文字两行生效');
+  segClick('labelLines', '1');
+  await sleep(150);
+  segClick('labelSize', 'lg');
+  await sleep(220);
+  const lblNode = d.querySelector('#grid .tile[data-kind="link"] .label');
+  must(d.body.dataset.labelSize === 'lg' && lblNode && w.getComputedStyle(lblNode).fontSize === '13.5px', '文字字号「大」生效');
+  segClick('labelSize', 'md');
+  await sleep(150);
+  segClick('iconScale', 'sm');
+  await sleep(220);
+  const plainTile = [...d.querySelectorAll('#grid .tile[data-kind="link"]')].find((t) => {
+    const link = S().links.find((l) => l.id === t.dataset.id);
+    return link && !link.icon.size;
+  });
+  must(!!plainTile && plainTile.classList.contains('size-sm'), '默认图标尺寸「小」应用到未单独设置的图标');
+  segClick('iconScale', 'md');
+  await sleep(150);
+
+  // 14.3 自定义搜索引擎（D9）
+  const ceName = d.querySelector('#drawer [aria-label="自定义引擎名称"]');
+  const ceUrl = d.querySelector('#drawer [aria-label="自定义引擎搜索地址"]');
+  ceName.value = '语雀';
+  ceUrl.value = 'https://www.yuque.com/search?q=%s';
+  d.querySelector('.custom-engine-form .btn-primary').click();
+  await sleep(280);
+  must(S().settings.customEngines.length === 1 && S().settings.customEngines[0].name === '语雀', '添加自定义引擎写入配置');
+  must(d.querySelectorAll('#drawer .engine-item').length === 1, '自定义引擎出现在列表');
+  must([...d.getElementById('set-engine').options].some((o) => o.textContent.includes('语雀')), '引擎下拉包含自定义引擎');
+  must(ceName.value === '' && ceUrl.value === '', '添加后清空输入框');
+  d.querySelector('#drawer .engine-item .icon-btn').click();
+  await sleep(280);
+  must(S().settings.customEngines.length === 0 && !d.querySelector('#drawer .engine-item'), '删除自定义引擎生效');
+
+  // 14.4 搜索结果打开方式（D12）与链接打开方式独立
+  must(d.getElementById('drawer').textContent.includes('链接打开方式'), '行为分区使用明确的「链接打开方式」文案');
+  segClick('searchOpen', 'new');
+  await sleep(220);
+  must(S().settings.searchOpenInNewTab === true && S().settings.openInNewTab === false, '搜索结果打开方式 → 新标签页（不影响图标）');
+  segClick('open', 'new');
+  await sleep(220);
+  must(S().settings.openInNewTab === true && S().settings.searchOpenInNewTab === true, '图标打开方式 → 新标签页（两者独立）');
+  segClick('open', 'self');
+  segClick('searchOpen', 'self');
+  await sleep(220);
+  must(S().settings.openInNewTab === false && S().settings.searchOpenInNewTab === false, '两项打开方式可分别复位');
+
+  // 14.5 一键整理（B6）
+  const activeId = S().activeGroupId;
+  const farLink = S().links.find((l) => l.groupId === activeId && l.icon && l.icon.width !== 2);
+  storeMod.placeFreeItem(farLink.id, { c: 0, r: 3 });
+  await sleep(250);
+  must((S().links.find((l) => l.id === farLink.id).pos || {}).r === 3, '自由布局：磁贴可放到第 4 行');
+  const tidyBtn = [...d.querySelectorAll('#drawer .btn')].find((b) => b.textContent === '整理当前分组');
+  must(!!tidyBtn, '设置里有「整理当前分组」按钮');
+  tidyBtn.click();
+  await sleep(280);
+  must(S().links.find((l) => l.id === farLink.id).pos.r === 0 && S().widgets.every((x) => x.pos.r === 0), '一键整理后全部紧凑回到首行');
+
+  // 15. 自由布局拖拽（B5）：合成 dragstart / dragover / drop
+  const dragMe = [...d.querySelectorAll('#grid .tile[data-id]')].find((t) => t.dataset.id === farLink.id);
+  const gridRect = d.getElementById('grid').getBoundingClientRect();
+  const colsNow = S().settings.columns;
+  const gapPx = 8;
+  const cellW = (gridRect.width - gapPx * (colsNow - 1)) / colsNow;
+  const cellH = 104;
+  const targetC = 2;
+  const targetR = 2;
+  const clientX = gridRect.left + targetC * (cellW + gapPx) + cellW / 2;
+  const clientY = gridRect.top + targetR * (cellH + gapPx) + cellH / 2;
+  const dt2 = new w.DataTransfer();
+  const dsEvt = new w.Event('dragstart', { bubbles: true, cancelable: true });
+  Object.defineProperty(dsEvt, 'dataTransfer', { value: dt2 });
+  dragMe.dispatchEvent(dsEvt);
+  await sleep(40);
+  const overEvt = new w.MouseEvent('dragover', { bubbles: true, cancelable: true, clientX, clientY });
+  Object.defineProperty(overEvt, 'dataTransfer', { value: dt2 });
+  d.getElementById('grid').dispatchEvent(overEvt);
+  await sleep(80);
+  must(d.querySelector('#grid .grid-ghost') !== null, '自由布局拖拽时显示落点高亮（ghost）');
+  const dropEvt2 = new w.MouseEvent('drop', { bubbles: true, cancelable: true, clientX, clientY });
+  Object.defineProperty(dropEvt2, 'dataTransfer', { value: dt2 });
+  d.getElementById('grid').dispatchEvent(dropEvt2);
+  await sleep(280);
+  const dropped = S().links.find((l) => l.id === farLink.id);
+  must(dropped.pos.c === targetC && dropped.pos.r === targetR, `自由布局拖放后坐标 = c${dropped.pos.c},r${dropped.pos.r}（期望 c${targetC},r${targetR}）`);
+  must(d.querySelector('#grid .grid-ghost') === null, '拖放结束后落点高亮清除');
+
+  // 切回流式布局
+  segClick('layout', 'flow');
+  await sleep(280);
+  must(S().settings.layout === 'flow' && !d.getElementById('grid').classList.contains('free'), '切换回流式布局');
+  must([...d.querySelectorAll('#grid .tile')].every((t) => !t.style.gridColumn), '流式布局不写死列位置');
+  d.getElementById('drawer-backdrop').click();
+  await sleep(280);
+
+  // 16. 备忘录三尺寸（B2）
+  const memoBtn = d.querySelector('#grid .tile.widget .widget-size');
+  must(!!memoBtn, '组件头部有尺寸按钮');
+  memoBtn.click();
+  await sleep(180);
+  const sizeItems = [...d.querySelectorAll('#menu .menu-item')].map((b) => b.textContent);
+  must(sizeItems.some((t) => t.startsWith('小')) && sizeItems.some((t) => t.startsWith('中')) && sizeItems.some((t) => t.startsWith('大')), '组件菜单提供 小 / 中 / 大 三档');
+  must(!sizeItems.some((t) => t.includes('再添加') || t.includes('组件商城')), '组件右键已移除重复添加 / 商城入口');
+  must(sizeItems.some((t) => t.includes('锁定')) && sizeItems.some((t) => t.includes('删除组件')), '组件右键保留锁定与删除');
+  [...d.querySelectorAll('#menu .menu-item')].find((b) => b.textContent.startsWith('大')).click();
+  await sleep(280);
+  must(d.querySelector('#grid .tile.widget.w-3') !== null, '组件切到大尺寸（w-3）');
+  d.querySelector('#grid .tile.widget .widget-size').click();
+  await sleep(180);
+  [...d.querySelectorAll('#menu .menu-item')].find((b) => b.textContent.startsWith('小')).click();
+  await sleep(280);
+  must(d.querySelector('#grid .tile.widget.w-1') !== null, '组件切到小尺寸（w-1）');
+
+  // 17. 分组排序（B9）
+  const ctx = (node) => node.dispatchEvent(new w.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 320, clientY: 320 }));
+  const tabOf = (name) => [...d.querySelectorAll('.group-tab')].find((t) => t.textContent === name);
+  ctx(tabOf('测试组'));
+  await sleep(180);
+  const moveLeft = [...d.querySelectorAll('#menu .menu-item')].find((b) => b.textContent === '左移分组');
+  must(!!moveLeft && !moveLeft.disabled, '分组右键菜单含「左移分组」');
+  moveLeft.click();
+  await sleep(280);
+  must(S().groups[S().groups.length - 2].name === '测试组', `分组左移后顺序：${S().groups.map((g) => g.name).join(' / ')}`);
+  ctx(tabOf('测试组'));
+  await sleep(180);
+  [...d.querySelectorAll('#menu .menu-item')].find((b) => b.textContent === '右移分组').click();
+  await sleep(280);
+  must(S().groups[S().groups.length - 1].name === '测试组' && S().groups[0].name === '常用', '分组右移恢复顺序');
+
+  // 18. 滚轮切换分组（B10 / B11）
+  const activeBefore = S().activeGroupId;
+  const stage = d.getElementById('stage');
+  stage.dispatchEvent(new w.WheelEvent('wheel', { deltaY: 120, bubbles: true }));
+  await sleep(220);
+  must(S().activeGroupId !== activeBefore, '滚轮下滑切到下一分组');
+  const activeAfter = S().activeGroupId;
+  stage.dispatchEvent(new w.WheelEvent('wheel', { deltaY: 120, bubbles: true }));
+  await sleep(150);
+  must(S().activeGroupId === activeAfter, '冷却期内滚轮不连跳');
+  await sleep(480);
+  let loopGuard = 0;
+  while (S().activeGroupId !== activeBefore && loopGuard < S().groups.length + 1) {
+    stage.dispatchEvent(new w.WheelEvent('wheel', { deltaY: 120, bubbles: true }));
+    await sleep(520);
+    loopGuard += 1;
+  }
+  must(S().activeGroupId === activeBefore, `多组时继续下滑循环回起点（B11，${S().groups.length} 组）`);
+  storeMod.setSetting('groupLoop', false);
+  await sleep(150);
+  const g0 = S().groups[0].id;
+  const gLast = S().groups[S().groups.length - 1].id;
+  storeMod.setActiveGroup(gLast);
+  await sleep(200);
+  stage.dispatchEvent(new w.WheelEvent('wheel', { deltaY: 120, bubbles: true }));
+  await sleep(200);
+  must(S().activeGroupId === gLast, '关闭循环后末尾分组不跳到开头');
+  storeMod.setSetting('groupLoop', true);
+  storeMod.setActiveGroup(g0);
+  await sleep(200);
+
+  // 19. 快速查找（C18 / C19）
+  d.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'f', ctrlKey: true, bubbles: true, cancelable: true }));
+  await sleep(280);
+  must(d.getElementById('quickfind').classList.contains('is-open'), 'Ctrl+F 打开快速查找');
+  const qfInput = d.getElementById('quickfind-input');
+  const qfAll = d.querySelectorAll('#quickfind-list .qf-item').length;
+  must(qfAll >= 8, `快速查找列出全部 ${qfAll} 个图标`);
+  const qfTitles = () => [...d.querySelectorAll('#quickfind-list .qf-item .qf-title')].map((n) => n.textContent);
+  qfInput.value = 'jj';
+  qfInput.dispatchEvent(new w.Event('input', { bubbles: true }));
+  await sleep(100);
+  let qfRows = qfTitles();
+  must(qfRows.length >= 1 && qfRows.every((t) => t === '掘金'), `拼音首字母 jj → ${qfRows.join(',')}`);
+  qfInput.value = 'juejin';
+  qfInput.dispatchEvent(new w.Event('input', { bubbles: true }));
+  await sleep(100);
+  qfRows = qfTitles();
+  must(qfRows.includes('掘金'), `全拼 juejin → ${qfRows.join(',')}`);
+  qfInput.value = 'zhihu';
+  qfInput.dispatchEvent(new w.Event('input', { bubbles: true }));
+  await sleep(100);
+  qfRows = qfTitles();
+  must(qfRows.includes('知乎'), `全拼 zhihu → ${qfRows.join(',')}`);
+  qfInput.value = 'zzzzzz';
+  qfInput.dispatchEvent(new w.Event('input', { bubbles: true }));
+  await sleep(100);
+  must(d.querySelector('#quickfind-list .qf-empty') !== null, '无匹配时显示空状态提示');
+  qfInput.value = '';
+  qfInput.dispatchEvent(new w.Event('input', { bubbles: true }));
+  await sleep(80);
+  qfInput.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+  await sleep(80);
+  must(d.querySelector('#quickfind-list .qf-item.is-active') !== null, '快速查找方向键选择');
+  qfInput.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  await sleep(300);
+  must(!d.getElementById('quickfind').classList.contains('is-open'), 'Esc 关闭快速查找');
+
+  // 20. 书签管理应用（C22，file:// 下为降级提示）
+  d.getElementById('btn-bookmarks').click();
+  await sleep(350);
+  const appPanel = d.getElementById('app-panel');
+  must(appPanel.classList.contains('is-open') && appPanel.textContent.includes('书签管理'), '顶栏书签按钮打书签管理应用');
+  must(appPanel.textContent.includes('仅在 Chrome 扩展环境中可用'), 'file:// 预览下给出降级提示（扩展环境读取 chrome.bookmarks）');
+  d.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  await sleep(320);
+  must(!appPanel.classList.contains('is-open'), 'Esc 关闭书签管理');
+
+  /* ======================= M3 ======================= */
+  // 22.1 预置分组与侧边栏（B12 / B13 / B14 / B20）
+  const wallMod = await mod('wallpaper.js');
+  const regMod = await mod('widget-registry.js');
+  const storeModRef = await mod('widget-store.js');
+  const homeGroupId = S().groups[0].id;
+  storeMod.setActiveGroup(homeGroupId);
+  await sleep(200);
+  must(S().groups.length === 6, '预置 5 个分组 + 测试组，共 6 个分组（B12）');
+  must(S().groups.some((g) => g.id === 'g-design') && S().groups.some((g) => g.id === 'g-dev'), '预置 设计 / 产品 / 摸鱼 / 程序员 分组仍在');
+  const sbItems = d.querySelectorAll('#sidebar .sb-item');
+  must(sbItems.length === S().groups.length, `侧边栏纵向列出 ${sbItems.length} 个分组（B13）`);
+  sbItems[1].click();
+  await sleep(220);
+  must(S().activeGroupId === S().groups[1].id, '点击侧边栏切换分组');
+  storeMod.setActiveGroup(homeGroupId);
+  await sleep(200);
+  storeMod.setSetting('sidebar.show', false);
+  await sleep(180);
+  must(d.body.classList.contains('no-sidebar'), '关闭「显示侧边栏」→ body.no-sidebar');
+  storeMod.setSetting('sidebar.show', true);
+  storeMod.setSetting('sidebar.autoHide', true);
+  await sleep(180);
+  must(d.body.classList.contains('sidebar-autohide'), '开启自动隐藏 → body.sidebar-autohide（B14）');
+  storeMod.setSetting('sidebar.autoHide', false);
+  await sleep(150);
+
+  // 22.2 文件夹（B16 / B17）与全局查找包含文件夹子项
+  const folder1 = storeMod.addFolder('资料夹');
+  await sleep(220);
+  must(d.querySelector('#grid .tile.folder-tile') !== null, '新建文件夹渲染为文件夹磁贴');
+  const srcLink = S().links.find((l) => l.groupId === homeGroupId && l.url && !l.kind && l.title !== '定制图标');
+  storeMod.foldLink(folder1.id, srcLink.id);
+  await sleep(240);
+  const folderTile = d.querySelector(`#grid .tile[data-id="${folder1.id}"]`);
+  must(!!folderTile && !!folderTile.querySelector('.folder-count') && folderTile.querySelector('.folder-count').textContent === '1', '图标收进文件夹后角标显示 1');
+  must(!S().links.some((l) => l.id === srcLink.id), '收进文件夹的图标从桌面移除');
+  folderTile.click();
+  await sleep(180);
+  must(d.querySelector('.folder-pop .folder-pop-item') !== null, '点击文件夹展开弹层列出内部链接');
+  d.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'f', ctrlKey: true, bubbles: true, cancelable: true }));
+  await sleep(280);
+  const qfIn = d.getElementById('quickfind-input');
+  qfIn.value = srcLink.title;
+  qfIn.dispatchEvent(new w.Event('input', { bubbles: true }));
+  await sleep(120);
+  const qfGroupTexts = [...d.querySelectorAll('#quickfind-list .qf-item .qf-group')].map((n) => n.textContent);
+  must(qfGroupTexts.some((t) => t.includes('资料夹')), `全局查找包含文件夹内链接（${qfGroupTexts.join(' / ')}）`);
+  qfIn.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  await sleep(320);
+  const qfClosedNow = !d.getElementById('quickfind').classList.contains('is-open');
+  must(qfClosedNow, 'Esc 关闭全局查找浮层');
+  if (d.querySelector('.folder-pop') !== null) {
+    d.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await sleep(220);
+  }
+  must(d.querySelector('.folder-pop') === null, 'Esc 关闭文件夹弹层');
+  const ft2 = d.querySelector(`#grid .tile[data-id="${folder1.id}"]`);
+  ft2.click();
+  await sleep(200);
+  const releaseBtn = d.querySelector('.folder-pop .folder-pop-btn');
+  must(!!releaseBtn, '文件夹弹层内有释放按钮');
+  if (releaseBtn) releaseBtn.click(); // 释放回桌面（B17）
+  await sleep(260);
+  must(S().links.find((l) => l.id === folder1.id).children.length === 0, '释放后文件夹清空');
+  must(S().links.some((l) => l.url === srcLink.url && l.groupId === homeGroupId), '释放的图标回到桌面原分组');
+  const ft3 = d.querySelector(`#grid .tile[data-id="${folder1.id}"]`);
+  ft3.dispatchEvent(new w.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 300, clientY: 300 }));
+  await sleep(180);
+  const folderMenuItems = [...d.querySelectorAll('#menu .menu-item')].map((b) => b.textContent.trim());
+  const delFolderItem = [...d.querySelectorAll('#menu .menu-item')].find((b) => b.textContent.includes('删除文件夹'));
+  must(!!delFolderItem, '文件夹右键菜单含删除');
+  must(
+    folderMenuItems.length === 3 && !folderMenuItems.some((t) => t.includes('打开文件夹') || t.includes('更换文件夹图标')),
+    '文件夹右键精简为 重命名 / 释放全部 / 删除'
+  );
+  if (delFolderItem) delFolderItem.click();
+  await sleep(240);
+  must(!S().links.some((l) => l.id === folder1.id), '文件夹已删除');
+  // 「收进文件夹」入口存在
+  const someLinkTile = d.querySelector('#grid .tile[data-kind="link"]');
+  if (someLinkTile) {
+    someLinkTile.dispatchEvent(new w.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 300, clientY: 300 }));
+    await sleep(160);
+    must([...d.querySelectorAll('#menu .menu-item')].some((b) => b.textContent.includes('收进文件夹')), '图标右键菜单含「收进文件夹…」');
+    d.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await sleep(150);
+  }
+
+  // 22.3 空状态引导（I19）
+  const emptyGid = storeMod.addGroup('空组');
+  storeMod.setActiveGroup(emptyGid);
+  await sleep(240);
+  must(d.querySelector('#grid .empty-state') !== null && d.querySelectorAll('#grid .empty-state-actions .btn').length === 3, '空分组显示空状态引导与 3 个入口');
+  storeMod.removeGroup(emptyGid);
+  storeMod.setActiveGroup(homeGroupId);
+  await sleep(220);
+
+  // 22.4 时钟字体 / 日期格式（G18 / G19）
+  storeMod.setSetting('clockFont', 'mono');
+  storeMod.setSetting('dateFormat', 'full');
+  await sleep(200);
+  const fontSel = d.querySelector('#drawer [data-select="clockFont"]');
+  must(d.body.dataset.clockFont === 'mono' && fontSel && fontSel.options.length === 11, '时钟字体 11 种可选且 mono 生效（G18）');
+  must(/^\d{4}年\d{1,2}月\d{1,2}日 周/.test(d.getElementById('clock-date').textContent), '日期格式 full 生效（G19）');
+  storeMod.setSetting('clockFont', 'sans');
+  storeMod.setSetting('dateFormat', 'cn');
+  await sleep(160);
+
+  // 22.5 快捷翻译（D6 / D7）
+  must(d.querySelector('#drawer [data-select="translateSource"]').options.length === 3, '翻译源 3 项可选（MyMemory / Google / 必应）');
+  must(S().settings.quickTranslate === true, '快捷翻译默认开启');
+  sInput.focus();
+  sInput.value = 'hello world';
+  sInput.dispatchEvent(new w.Event('input', { bubbles: true }));
+  await waitUntil(() => d.querySelector('#search-panel .search-item-translate'), 5000);
+  const trRow = d.querySelector('#search-panel .search-item-translate');
+  must(!!trRow && trRow.textContent.includes('译'), `搜索框首部出现翻译行（${trRow ? trRow.textContent.slice(0, 28) : '无'}）`);
+  sInput.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  await sleep(120);
+  storeMod.setSetting('quickTranslate', false);
+  await sleep(150);
+  sInput.value = 'chrome browser';
+  sInput.dispatchEvent(new w.Event('input', { bubbles: true }));
+  await sleep(450);
+  must(d.querySelector('#search-panel .search-item-translate') === null, '关闭快捷翻译后不再出现翻译行');
+  sInput.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  storeMod.setSetting('quickTranslate', true);
+  sInput.blur();
+  await sleep(150);
+
+  // 22.6 Alt+C 全局查找（D10）
+  d.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'c', altKey: true, bubbles: true, cancelable: true }));
+  await sleep(280);
+  must(d.getElementById('quickfind').classList.contains('is-open'), 'Alt+C 呼出全局查找（含书签）');
+  d.getElementById('quickfind-input').dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  await sleep(300);
+
+  // 22.7 组件注册表 / 组件商城 / 日历渲染 / 多实例 / 锁定（E42 / E43 / E44 / E2）
+  must(regMod.WIDGET_LIST.length >= 24 && regMod.WIDGET_LIST.every((x) => typeof regMod.getWidgetDef(x.type).mount === 'function'), `组件注册表 ${regMod.WIDGET_LIST.length} 个组件均可用`);
+  storeModRef.openWidgetStore();
+  await sleep(260);
+  must(d.getElementById('store-panel').classList.contains('is-open'), '组件商城打开（E42）');
+  const cards = d.querySelectorAll('#store-panel .store-card');
+  must(cards.length >= 24, `组件商城列出 ${cards.length} 个组件`);
+  d.querySelector('#store-panel .store-card[data-type="calendar"] .store-add').click();
+  await sleep(200);
+  d.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  await sleep(300);
+  must(!d.getElementById('store-panel').classList.contains('is-open'), 'Esc 关闭组件商城');
+  const calTile = d.querySelector('#grid .tile.widget.type-calendar');
+  must(!!calTile && calTile.querySelectorAll('.cal-grid .cal-day').length === 42 && calTile.querySelector('.cal-title').textContent.includes('周'), '日历组件渲染 42 格 + ISO 周数');
+  const memoA = storeMod.addWidget('memo', homeGroupId, { w: 1 });
+  const memoB = storeMod.addWidget('memo', homeGroupId, { w: 1 });
+  await sleep(240);
+  must(d.querySelectorAll('#grid .tile.widget.type-memo').length === 2, '同一组件可添加多个实例（E43）');
+  storeMod.setWidgetLocked(memoA.id, true);
+  await sleep(240);
+  const lockedTile = d.querySelector(`#grid .tile[data-id="${memoA.id}"]`);
+  must(!!lockedTile && lockedTile.classList.contains('is-locked') && lockedTile.querySelector('.widget-size').disabled, '锁定组件后标记 is-locked 且尺寸按钮禁用（E44）');
+  storeMod.setWidgetLocked(memoA.id, false);
+  storeMod.removeWidget(memoA.id);
+  storeMod.removeWidget(memoB.id);
+  await sleep(220);
+
+  // 22.7b 首页打磨（v0.4.2 iTab 对齐）：无底部提示 / 加宽布局 / 白色磨砂搜索框 / 侧边栏分组 / 翻译组件左右同步
+  must(!d.getElementById('hint') && !d.querySelector('.hint'), '底部操作提示已移除');
+  must((d.documentElement && w.getComputedStyle(d.documentElement).getPropertyValue('--content-max') || '').includes('1520px'), '内容区最大宽度扩展到 1520px（宽屏不再缩在中间）');
+  const sb = d.getElementById('search-form');
+  const savedBodyClass = d.body.className;
+  const savedTheme = d.documentElement.dataset.theme;
+  d.documentElement.dataset.theme = 'light';
+  d.body.classList.add('has-wallpaper-image', 'ink-light');
+  d.body.classList.remove('ink-dark');
+  const sbBg = w.getComputedStyle(sb).backgroundColor || '';
+  const sbM = sbBg.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+  const sbLum = sbM ? (Number(sbM[1]) + Number(sbM[2]) + Number(sbM[3])) / 3 : 0;
+  must(sbLum > 180, `iTab 风格搜索框为浅色磨砂底（实际 ${sbBg}）`);
+  const sbInputColor = w.getComputedStyle(d.getElementById('search-input')).color || '';
+  const sbiM = sbInputColor.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+  const sbInputLum = sbiM ? (Number(sbiM[1]) + Number(sbiM[2]) + Number(sbiM[3])) / 3 : 255;
+  must(sbInputLum < 110, `浅色搜索框上输入文字为深色高对比（实际 ${sbInputColor}）`);
+  const sbInkVar = w.getComputedStyle(d.getElementById('stage')).getPropertyValue('--fg').trim();
+  must(sbInkVar === '#f8fafc', '深色壁纸下舞台文字变量保持高对比浅色');
+  must(w.getComputedStyle(d.documentElement).getPropertyValue('--accent').trim() === '#3b82f6', '主色对齐 iTab 蓝色');
+  d.body.classList.remove('no-sidebar');
+  must(w.getComputedStyle(d.querySelector('.groups')).display === 'none', '有侧边栏时首页隐藏横向分组胶囊');
+  d.body.classList.add('no-sidebar');
+  must(w.getComputedStyle(d.querySelector('.groups')).display !== 'none', '关闭侧边栏时回退显示横向分组条');
+  d.body.className = savedBodyClass;
+  if (savedTheme) d.documentElement.dataset.theme = savedTheme;
+  else delete d.documentElement.dataset.theme;
+
+  const trWidget = storeMod.addWidget('translate', homeGroupId, { w: 2 });
+  await sleep(280);
+  const trTile = d.querySelector(`#grid .tile[data-id="${trWidget.id}"]`);
+  must(!!trTile && trTile.querySelectorAll('.w-tr-panes .w-tr-pane').length === 2, '翻译组件为左右双栏布局');
+  must(trTile && trTile.querySelector('.w-tr-panes') && w.getComputedStyle(trTile.querySelector('.w-tr-panes')).gridTemplateColumns.split(' ').length === 2, '翻译组件左右两栏并排显示');
+  const trText = trTile.querySelector('.w-tr-text');
+  const trOut = trTile.querySelector('.w-tr-result');
+  const trFrom = trTile.querySelector('.w-tr-from');
+  const trSwap = trTile.querySelector('.w-tr-swap');
+  const origFetch = w.fetch;
+  w.fetch = async (url, opts) => {
+    if (String(url).includes('api.mymemory.translated.net')) {
+      return new w.Response(JSON.stringify({ responseData: { translatedText: '早上好，朋友' }, responseStatus: 200 }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' }
+      });
+    }
+    return origFetch.call(w, url, opts);
+  };
+  trText.value = 'good morning';
+  trText.dispatchEvent(new w.Event('input', { bubbles: true }));
+  await waitUntil(() => trOut.textContent.includes('早上好，朋友'), 3500);
+  must(trOut.textContent.includes('早上好，朋友') && !trTile.querySelector('.w-tr-copy').disabled, '翻译组件输入后自动同步译文并启用复制');
+  trSwap.click();
+  await waitUntil(() => trText.value.includes('早上好，朋友') && trFrom.value === 'zh-CN', 1500);
+  must(trText.value.includes('早上好，朋友') && trFrom.value === 'zh-CN', '翻译组件交换按钮同步互换原文与译文/语言');
+  w.fetch = origFetch;
+  storeMod.removeWidget(trWidget.id);
+  await sleep(220);
+
+  // 22.8 壁纸库 / 动态壁纸 / 切换动效 / 主色 / 收藏（F2 / G7 / G11 / G16 / B20）
+  wallMod.openWallpaperApp();
+  await sleep(280);
+  const wpTabsText = [...d.querySelectorAll('#wallpaper-panel .wp-tab')].map((n) => n.textContent);
+  must(d.getElementById('wallpaper-panel').classList.contains('is-open') && wpTabsText.length === 7 && wpTabsText.includes('360 壁纸') && wpTabsText.includes('本地壁纸') && wpTabsText.some((t) => t.includes('我的收藏')), `壁纸库打开并展示 5 个源 + 本地壁纸 + 收藏标签（${wpTabsText.join(' / ')}）`);
+  d.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  await sleep(320);
+  must(!d.getElementById('wallpaper-panel').classList.contains('is-open'), 'Esc 关闭壁纸库');
+  let err360 = '';
+  try {
+    await wallMod.fetchSource('360');
+  } catch (e) {
+    err360 = e && e.message ? e.message : String(e);
+  }
+  must(err360.includes('360'), `360 壁纸源给出挂起说明（${err360}）`);
+  storeMod.setWallpaper({ type: 'color', value: '#123456', transition: 'zoom' });
+  await sleep(160);
+  const wpNode = d.getElementById('wallpaper');
+  must(wpNode.style.backgroundColor === 'rgb(18, 52, 86)' && wpNode.classList.contains('wp-anim-zoom'), '纯色壁纸 + 切换动效 zoom 生效（G16）');
+  must((d.documentElement.style.getPropertyValue('--wp-tint') || '').replace(/\s/g, '') === '18,52,86', '侧边栏主色 --wp-tint 从壁纸提取（B20）');
+  storeMod.setWallpaper({ type: 'video', value: 'https://example.com/demo.mp4', video: 'https://example.com/demo.mp4' });
+  await sleep(160);
+  const vid = d.getElementById('wallpaper-video');
+  must(!vid.hidden && vid.getAttribute('src') === 'https://example.com/demo.mp4' && d.body.classList.contains('has-wallpaper-video'), '动态视频壁纸层生效（G7）');
+  storeMod.setWallpaper({ type: 'image', value: 'https://example.com/a.jpg', source: 'bing', title: 'A', transition: 'fade', video: '' });
+  await sleep(160);
+  must(vid.hidden, '切到图片壁纸后视频层隐藏');
+  must(wallMod.isFavorite('https://example.com/a.jpg') === false, '收藏判断初始为 false');
+  const favR1 = wallMod.toggleFavoriteCurrent();
+  must(favR1 === 'added' && wallMod.isFavorite('https://example.com/a.jpg') && S().settings.wallpaper.favorites.length === 1, '收藏当前壁纸（G11）');
+  const favR2 = wallMod.toggleFavoriteCurrent();
+  must(favR2 === 'removed' && !wallMod.isFavorite('https://example.com/a.jpg'), '再次点击取消收藏');
+  storeMod.setWallpaper({ type: 'gradient', value: 'linear-gradient(135deg, #0b1220 0%, #16233c 48%, #1d3b36 100%)', source: '', title: '', transition: 'fade' });
+  await sleep(160);
+
+  // 22.9 设置新增控件存在（壁纸分区 / 实验功能 / 侧边栏真实开关）
+  must(!!d.querySelector('#drawer [data-toggle="wpAuto"]') && !!d.querySelector('#drawer [data-select="wpTransition"]'), '设置「壁纸」分区含自动切换与切换动效');
+  must(!!d.querySelector('#drawer [data-select="wpTransition"]') && d.querySelectorAll('#drawer [data-select="wpTransition"] option').length === 4, '壁纸切换动效 4 项可选');
+  must(!!d.querySelector('#drawer [data-toggle="folders"]'), '设置「实验功能」含文件夹开关（I9）');
+  must(!!d.querySelector('#drawer [data-toggle="sidebarShow"]') && !!d.querySelector('#drawer [data-toggle="sidebarAutoHide"]') && !!d.querySelector('#drawer [data-toggle="sidebarTint"]'), '设置「侧边栏」为真实开关（显示 / 自动隐藏 / 随壁纸主色）');
+  must(S().settings.wallpaper.auto.sources.includes('365') === false && S().settings.wallpaper.auto.sources.length >= 2, '壁纸自动切换来源默认 2 个');
+
+  // 22.10 本地壁纸上传（IndexedDB）+ WebDAV 同步模块（v0.4.0）
+  const localMod = await mod('local-wallpaper.js');
+  const davMod = await mod('webdav.js');
+  must(localMod.isLocalRef('local:wp-abc') && !localMod.isLocalRef('https://example.com/a.jpg'), '本地壁纸引用识别 local:<id>');
+  must(davMod.normalizeDavBase('dav.example.com/dav') === 'https://dav.example.com/dav/', 'WebDAV 地址自动补协议与末尾斜杠');
+  must(davMod.normalizeRemotePath(' /tinytab//目录/a.json ') === 'tinytab/目录/a.json', 'WebDAV 远程路径规范化');
+  must(davMod.joinDavUrl('https://dav.example.com/dav', 'tinytab/壁纸.json') === 'https://dav.example.com/dav/tinytab/%E5%A3%81%E7%BA%B8.json', 'WebDAV 目标 URL 逐段编码');
+  must(drawerText.includes('上传本地图片') && drawerText.includes('上传本地视频') && drawerText.includes('保存并连接'), '设置里含本地壁纸上传与 WebDAV 连接按钮');
+  const cv = d.createElement('canvas');
+  cv.width = 64;
+  cv.height = 36;
+  const cx = cv.getContext('2d');
+  cx.fillStyle = '#2563eb';
+  cx.fillRect(0, 0, 64, 36);
+  const pngBlob = await new Promise((resolve) => cv.toBlob(resolve, 'image/png'));
+  const testFile = new w.File([pngBlob], '测试本地壁纸.png', { type: 'image/png' });
+  const meta = await localMod.importLocalWallpaper(testFile);
+  const localRef = localMod.localRefOf(meta.id);
+  must(meta.kind === 'image' && meta.name === '测试本地壁纸.png' && meta.preview.startsWith('data:image/'), '本地图片导入生成预览图');
+  const localUrl = await localMod.resolveLocalUrl(localRef);
+  must(localUrl.startsWith('blob:'), '本地壁纸引用可解析为 objectURL');
+  const localList = await localMod.listLocalWallpapers();
+  must(localList.some((x) => x.id === meta.id), '本地壁纸库可列出刚上传的图片');
+  const appliedLocal = await wallMod.applyItem({ url: localRef, source: 'local', kind: 'image', title: meta.name });
+  await sleep(260);
+  must(appliedLocal && S().settings.wallpaper.type === 'image' && S().settings.wallpaper.value === localRef && S().settings.wallpaper.source === 'local', '本地图片可设为当前壁纸');
+  const wpAfterLocal = d.getElementById('wallpaper').style.backgroundImage || '';
+  must(wpAfterLocal.includes('blob:') || wpAfterLocal.includes('data:image'), '本地壁纸层已应用 objectURL / 预览图');
+  const paintLocal = JSON.parse(w.localStorage.getItem('tinytab.paint') || 'null');
+  must(!!paintLocal && paintLocal.wallpaper.value.startsWith('data:image/'), '首屏快照镜像本地壁纸小预览（防止闪屏）');
+  must(!storeMod.exportJSON().includes('data:image/'), '导出 JSON 不包含本地壁纸二进制');
+  await wallMod.openWallpaperApp('local');
+  await sleep(420);
+  must(d.querySelector('#wallpaper-panel .wp-tab[data-source="local"]').classList.contains('is-active'), '壁纸库支持直接打开本地壁纸标签');
+  must(d.querySelector('#wallpaper-panel .wp-card') !== null && d.querySelector('#wallpaper-panel .wp-card-del') !== null, '本地壁纸库显示卡片与删除按钮');
+  d.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  await sleep(320);
+  storeMod.setWallpaper({ type: 'gradient', value: 'linear-gradient(135deg, #0b1220 0%, #16233c 48%, #1d3b36 100%)', source: '', title: '', video: '', transition: 'fade' });
+  const deletedLocal = await localMod.deleteLocalWallpaper(meta.id);
+  await sleep(250);
+  must(deletedLocal && !(await localMod.listLocalWallpapers()).some((x) => x.id === meta.id), '本地壁纸可删除并清空记录');
+
+  await davMod.saveCreds({ url: 'https://dav.example.com/dav', path: 'tinytab/tinytab.json', username: 'alice', password: 'secret-pass' });
+  const savedDav = davMod.getCreds();
+  must(savedDav.url === 'https://dav.example.com/dav/' && savedDav.path === 'tinytab/tinytab.json' && savedDav.username === 'alice' && savedDav.password === 'secret-pass', 'WebDAV 凭证可保存到本机');
+  must(!storeMod.exportJSON().includes('secret-pass') && !JSON.stringify(S()).includes('secret-pass'), 'WebDAV 密码不写入配置与导出 JSON');
+  await davMod.disconnect();
+  await sleep(180);
+  must(davMod.getCreds().url === '' && davMod.status().state === 'off', 'WebDAV 可断开并清空凭证');
+
+  // 22.11 组件弹窗放大（v0.4.2）：备忘录 / 待办 / 股市等可在更大空间里操作
+  const modalMemo = storeMod.addWidget('memo', S().activeGroupId, { w: 2 });
+  await sleep(280);
+  const modalMemoTile = d.querySelector(`#grid .tile.widget[data-id="${modalMemo.id}"]`);
+  must(!!modalMemoTile && !!modalMemoTile.querySelector('.widget-expand'), '组件头部带弹窗放大按钮');
+  modalMemoTile.querySelector('.widget-expand').click();
+  await sleep(220);
+  const widgetModal = d.querySelector('.widget-modal-backdrop .widget-modal');
+  must(!!widgetModal && !!widgetModal.querySelector('.widget-body textarea.memo-area'), '点击放大按钮弹出组件弹窗并挂载组件');
+  must(
+    widgetModal.getBoundingClientRect().width > modalMemoTile.getBoundingClientRect().width,
+    '组件弹窗宽度明显大于磁贴，提供更大操作空间'
+  );
+  const modalArea = widgetModal.querySelector('textarea.memo-area');
+  modalArea.value = '弹窗里编辑的备忘录';
+  modalArea.dispatchEvent(new w.Event('input', { bubbles: true }));
+  modalArea.dispatchEvent(new w.Event('blur', { bubbles: true }));
+  await sleep(680);
+  d.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  await sleep(360);
+  must(!d.querySelector('.widget-modal-backdrop'), 'Esc 关闭组件弹窗并清理遮罩');
+  const refreshedMemo = d.querySelector(`#grid .tile.widget[data-id="${modalMemo.id}"] textarea.memo-area`);
+  must(!!refreshedMemo && refreshedMemo.value === '弹窗里编辑的备忘录', '弹窗内修改在关闭后同步回桌面磁贴');
+  storeMod.removeWidget(modalMemo.id);
+  await sleep(220);
+
+  // 22.12 组件宽高自由拉伸（v0.4.3）：右侧 / 底部 / 右下角拖拽改变栅格宽高
+  const rz = storeMod.addWidget('memo', S().activeGroupId, { w: 2, h: 1 });
+  await sleep(300);
+  let rzTile = d.querySelector(`#grid .tile.widget[data-id="${rz.id}"]`);
+  must(
+    !!rzTile && !!rzTile.querySelector('.widget-resize-e') && !!rzTile.querySelector('.widget-resize-s') && !!rzTile.querySelector('.widget-resize-se'),
+    '组件带右侧 / 底部 / 右下角三处拉伸把手'
+  );
+  const gridCs = w.getComputedStyle(d.getElementById('grid'));
+  const rzColW = parseFloat((gridCs.gridTemplateColumns || '').split(' ')[0]) || 100;
+  const rzGapX = parseFloat(gridCs.columnGap) || 10;
+  const rzRect = rzTile.getBoundingClientRect();
+  const rzSe = rzTile.querySelector('.widget-resize-se');
+  rzSe.dispatchEvent(new w.PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, clientX: rzRect.right - 4, clientY: rzRect.bottom - 4 }));
+  w.dispatchEvent(new w.PointerEvent('pointermove', { bubbles: true, clientX: rzRect.right - 4 + (rzColW + rzGapX) * 2, clientY: rzRect.bottom - 4 + (184 + 14) * 2 }));
+  must(rzTile.classList.contains('is-resizing') && !!rzTile.querySelector('.widget-resize-badge'), '拖拽时组件进入调整态并显示尺寸提示');
+  w.dispatchEvent(new w.PointerEvent('pointerup', { bubbles: true }));
+  await sleep(380);
+  const rzFlow = S().widgets.find((x) => x.id === rz.id);
+  must(!!rzFlow && rzFlow.size.w > 2 && rzFlow.size.h > 1, `流式布局可拖拽同时增大宽高（当前 ${rzFlow ? rzFlow.size.w + '×' + rzFlow.size.h : '无'}）`);
+  rzTile = d.querySelector(`#grid .tile.widget[data-id="${rz.id}"]`);
+  must(!!rzTile && !!rzTile.style.getPropertyValue('--widget-span') && parseFloat(rzTile.style.height) > 184, '流式布局按新宽高写入跨列与行高');
+
+  storeMod.setLayout('free');
+  await sleep(380);
+  rzTile = d.querySelector(`#grid .tile.widget[data-id="${rz.id}"]`);
+  const rzBefore = S().widgets.find((x) => x.id === rz.id);
+  const rzBeforeW = rzBefore.size.w;
+  const rzBeforeH = rzBefore.size.h;
+  must(!!rzTile && !!rzTile.style.gridColumn.includes('span'), '自由布局下组件可继续拉伸');
+  const freeCols = storeMod.columns();
+  const freeCellW = (d.getElementById('grid').clientWidth - 12 * (freeCols - 1)) / freeCols;
+  const rzRect2 = rzTile.getBoundingClientRect();
+  const rzSe2 = rzTile.querySelector('.widget-resize-se');
+  rzSe2.dispatchEvent(new w.PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, clientX: rzRect2.right - 4, clientY: rzRect2.bottom - 4 }));
+  w.dispatchEvent(new w.PointerEvent('pointermove', { bubbles: true, clientX: rzRect2.right - 4 + (freeCellW + 12), clientY: rzRect2.bottom - 4 + (104 + 12) }));
+  w.dispatchEvent(new w.PointerEvent('pointerup', { bubbles: true }));
+  await sleep(380);
+  const rzFree = S().widgets.find((x) => x.id === rz.id);
+  must(
+    !!rzFree && rzFree.size.h > rzBeforeH && rzFree.size.w >= rzBeforeW,
+    `自由布局可拖拽调整高度与宽度（${rzBeforeW}×${rzBeforeH} → ${rzFree ? rzFree.size.w + '×' + rzFree.size.h : '无'}）`
+  );
+  storeMod.setLayout('flow');
+  await sleep(320);
+  storeMod.removeWidget(rz.id);
+  await sleep(220);
+
+  // 21. 导出结构与持久化（I8）
+  const exportObj = JSON.parse(storeMod.exportJSON());
+  must(exportObj.settings && exportObj.settings.layout === 'flow' && Array.isArray(exportObj.groups) && Array.isArray(exportObj.links), '导出 JSON 含 M2 设置与数据结构');
+  must(exportObj.links.some((l) => l.icon && l.icon.type === 'text' && l.icon.bg === 'transparent'), '导出包含定制图标配置');
+  must(!JSON.stringify(exportObj).includes('"token"'), '导出内容不含凭证字段');
+  await sleep(350);
+  const persisted = JSON.parse(w.localStorage.getItem('tinytab.config'));
+  must(persisted.settings && persisted.settings.layout === 'flow' && persisted.links.some((l) => l.title === '定制图标' && l.icon.type === 'text'), '配置与图标定制结果已写入本地存储');
+
+  lines.push('');
+  lines.push(`<span class="${fail === 0 ? 'ok' : 'fail'}">RESULT ${fail === 0 ? 'ALL PASS' : fail + ' FAILED'}</span>  通过 ${pass} / 失败 ${fail}`);
+  out.innerHTML = lines.join('\n');
+  document.title = fail === 0 ? 'ALL PASS' : `FAIL ${fail}`;
+}
+
+run().catch((err) => {
+  log(false, '异常：' + (err && err.message ? err.message : String(err)));
+  out.innerHTML = lines.join('\n') + `\n<span class="fail">${String(err && err.stack || '')}</span>`;
+});
+</script>
+</body>
+</html>

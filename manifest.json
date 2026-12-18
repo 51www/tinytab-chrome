@@ -1,0 +1,61 @@
+{
+  "manifest_version": 3,
+  "name": "小签 TinyTab",
+  "version": "0.4.4",
+  "description": "极简导航新标签页：图标网格、分组、搜索框、小组件、壁纸与跨设备同步（WebDAV / 自建服务）。无框架、无追踪。",
+  "minimum_chrome_version": "110",
+  "chrome_url_overrides": {
+    "newtab": "newtab.html"
+  },
+  "background": {
+    "service_worker": "js/background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "添加当前页到 TinyTab",
+    "default_icon": {
+      "16": "assets/icon16.png",
+      "48": "assets/icon48.png",
+      "128": "assets/icon128.png"
+    }
+  },
+  "omnibox": {
+    "keyword": "tt"
+  },
+  "permissions": [
+    "storage",
+    "favicon",
+    "bookmarks",
+    "contextMenus",
+    "activeTab",
+    "scripting",
+    "alarms",
+    "unlimitedStorage"
+  ],
+  "host_permissions": [
+    "https://api.github.com/*",
+    "https://www.baidu.com/*",
+    "https://cn.bing.com/*",
+    "https://api.open-meteo.com/*",
+    "https://geocoding-api.open-meteo.com/*",
+    "https://top.baidu.com/*",
+    "https://www.toutiao.com/*",
+    "https://open.er-api.com/*",
+    "https://api.mymemory.translated.net/*",
+    "https://v1.hitokoto.cn/*",
+    "https://open.iciba.com/*",
+    "https://push2.eastmoney.com/*",
+    "https://speed.cloudflare.com/*",
+    "https://picsum.photos/*",
+    "https://raw.githubusercontent.com/*",
+    "https://wallhaven.cc/*"
+  ],
+  "optional_host_permissions": [
+    "<all_urls>"
+  ],
+  "icons": {
+    "16": "assets/icon16.png",
+    "48": "assets/icon48.png",
+    "128": "assets/icon128.png"
+  }
+}
