@@ -6,7 +6,7 @@
 import { el } from './ui.js';
 import { openUrl } from './platform.js';
 import * as store from './store.js';
-import { weatherInfo, formatNumber, CURRENCIES, secidOf, codeOfSecid } from './widget-lib.js';
+import { weatherInfo, formatNumber, CURRENCIES, secidOf, codeOfSecid, parseHoldings } from './widget-lib.js';
 import { translateText, translatePageUrl, LANGS, detectFrom } from './translate.js';
 
 /** 普通链接点击统一遵循「链接打开方式」设置；forceNewTab 仅用于特殊场景 */
@@ -447,12 +447,7 @@ const speedtest = {
       }
       const btn = el('button', { class: 'w-btn w-btn-primary', type: 'button', text: running ? '测速中…' : '开始测速', disabled: running });
       btn.addEventListener('click', run);
-      const cfg = el('button', { class: 'w-btn w-btn-xs w-abs-tr', type: 'button', title: '测速地址', text: '⚙' });
-      cfg.addEventListener('click', () => {
-        editing = true;
-        render();
-      });
-      body.append(el('div', { class: 'w-speed' }, [cfg, el('div', { class: 'w-big', text: value }), el('div', { class: 'w-sub', text: sub }), btn]));
+      body.append(el('div', { class: 'w-speed' }, [el('div', { class: 'w-big', text: value }), el('div', { class: 'w-sub', text: sub }), btn]));
     };
 
     api.onConfig(() => {
@@ -477,7 +472,7 @@ const fx = {
   cat: '联网',
   desc: '实时汇率换算，结果按天缓存，失败显示上次值（E23）',
   w: 2,
-  configurable: false,
+  configurable: true,
   clearable: true,
   mount(body, api) {
     let alive = true;
@@ -545,16 +540,10 @@ const fx = {
       } else if (rates && rates[to]) {
         rateLine = '不支持该币种';
       }
-      const edit = el('button', { class: 'w-btn w-btn-xs w-abs-tr', type: 'button', title: '修改金额 / 币种', text: '⚙' });
-      edit.addEventListener('click', () => {
-        editing = true;
-        render();
-      });
       const refresh = el('button', { class: 'w-btn w-btn-xs', type: 'button', title: '刷新汇率', text: '↻' });
       refresh.addEventListener('click', () => load(true));
       body.append(
         el('div', { class: 'w-fx' }, [
-          edit,
           el('div', { class: 'w-big', text: `${result}` }),
           el('div', { class: 'w-sub', text: `${formatNumber(amt, 8)} ${from} = ${result} ${to}` }),
           el('div', { class: 'w-row w-between' }, [el('span', { class: 'w-hint', text: rateLine }), refresh])
@@ -696,11 +685,17 @@ const translate = {
       }, 650);
     };
 
+    let persistTimer = 0;
     const persist = () => api.save({ text: ta.value, from: fromVal, to: toSel.value });
 
     ta.addEventListener('input', () => {
       updateCount();
       schedule();
+      if (persistTimer) clearTimeout(persistTimer);
+      persistTimer = setTimeout(() => {
+        persistTimer = 0;
+        persist();
+      }, 450);
     });
     ta.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
@@ -709,7 +704,13 @@ const translate = {
         runTranslate();
       }
     });
-    ta.addEventListener('blur', persist);
+    ta.addEventListener('blur', () => {
+      if (persistTimer) {
+        clearTimeout(persistTimer);
+        persistTimer = 0;
+      }
+      persist();
+    });
 
     fromSel.addEventListener('change', () => {
       fromVal = fromSel.value;
@@ -788,6 +789,7 @@ const translate = {
       seq += 1;
       if (timer) clearTimeout(timer);
       if (statusTimer) clearTimeout(statusTimer);
+      if (persistTimer) clearTimeout(persistTimer);
     };
   }
 };
@@ -883,7 +885,7 @@ const stock = {
       if (editing) {
         const codes = inputEl({ value: codesOf().join(' '), placeholder: '代码空格分隔，如 sh000001 sz399001 600519', 'aria-label': '自选代码' });
         const hold = el('textarea', { class: 'w-textarea', rows: '2', placeholder: '持仓（每行：代码 数量 成本价），如 600519 100 1500', 'aria-label': '持仓' });
-        hold.value = holdingsOf().map((h) => `${secidOf(h.code) || h.code} ${h.shares} ${h.cost}`.replace(/^(?:1|0)\.(\d{6})/, '$1')).join('\n');
+        hold.value = holdingsOf().map((h) => `${codeOfSecid(secidOf(h.code)) || h.code} ${h.shares} ${h.cost}`).join('\n');
         const status = el('span', { class: 'w-hint', text: '' });
         const shotWrap = el('div', { class: 'w-shot' });
         const paintShot = () => {
@@ -922,19 +924,11 @@ const stock = {
             .map((c) => secidOf(c))
             .filter(Boolean);
           const nextCodes = [...new Set(list)].slice(0, 12);
-          api.save({ codes: nextCodes.length ? nextCodes : DEFAULT_STOCK_CODES.slice(), holdings: [] });
-          // 持仓单独写入，避免和自选一起覆盖
-          const parsed = [];
-          for (const line of String(hold.value || '').split(/\n+/)) {
-            const parts = line.trim().split(/[\s,，]+/).filter(Boolean);
-            if (parts.length < 3) continue;
-            const shares = Number(parts[1]);
-            const cost = Number(parts[2]);
-            const sec = secidOf(parts[0]);
-            if (!sec || !Number.isFinite(shares) || !Number.isFinite(cost) || shares <= 0 || cost <= 0) continue;
-            parsed.push({ code: sec, shares, cost });
-          }
-          api.save({ holdings: parsed });
+          // 持仓统一保存为 6 位代码，与行情缓存 quotes 的键保持一致
+          api.save({
+            codes: nextCodes.length ? nextCodes : DEFAULT_STOCK_CODES.slice(),
+            holdings: parseHoldings(hold.value)
+          });
           editing = false;
           render();
           load(true);
@@ -969,16 +963,18 @@ const stock = {
         const q = cache.quotes && cache.quotes[plain];
         const pct = q && Number.isFinite(q.pct) ? q.pct : 0;
         const price = q && Number.isFinite(q.price) ? q.price : null;
+        const hasPct = q && Number.isFinite(q.pct);
         rows.append(
           el('div', { class: 'w-stock-row' }, [
             el('span', { class: 'w-stock-name', text: q ? q.name : plain }),
             el('span', { class: 'w-stock-price', text: price != null ? formatNumber(price, 6) : '—' }),
-            el('span', { class: `w-stock-pct ${pct >= 0 ? 'is-up' : 'is-down'}`, text: q && Number.isFinite(q.pct) ? `${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%` : '—' })
+            el('span', { class: `w-stock-pct${hasPct ? (pct >= 0 ? ' is-up' : ' is-down') : ''}`, text: hasPct ? `${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%` : '—' })
           ])
         );
       }
       for (const h of holdings) {
-        const q = cache.quotes && cache.quotes[h.code];
+        const plain = codeOfSecid(secidOf(h.code)) || h.code;
+        const q = cache.quotes && (cache.quotes[h.code] || cache.quotes[plain]);
         if (!q || !Number.isFinite(q.price)) continue;
         hasQuote = true;
         totalCost += h.shares * h.cost;

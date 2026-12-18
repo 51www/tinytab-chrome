@@ -2173,7 +2173,17 @@ html[data-theme="light"] .folder-pop {
 .w-wp-thumb { width: 82px; height: 54px; flex: 0 0 auto; border-radius: 9px; border: 1px solid var(--border); background-color: var(--surface-1); background-size: cover; background-position: center; }
 .w-wp-thumb.is-video { background-image: linear-gradient(135deg, #111827, #1f2937 55%, #374151); }
 .w-wp-info { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.w-wp-info .w-row { flex-wrap: wrap; row-gap: 4px; }
+.w-wp-info .w-hint { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .w-wp-title { font-size: 11.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tile.widget.type-wallpaper { container-type: inline-size; }
+@container (max-width: 320px) {
+  .w-wp-widget { gap: 8px; }
+  .w-wp-thumb { width: 64px; height: 46px; }
+  .w-wp-info { gap: 3px; }
+  .w-wp-info .w-row { gap: 4px; }
+  .w-wp-info .w-btn { height: 22px; padding: 0 6px; font-size: 11px; }
+}
 
 /* 天气 */
 .w-weather-main { display: flex; align-items: center; gap: 10px; flex: 1 1 auto; min-height: 0; }
@@ -2202,8 +2212,6 @@ html[data-theme="light"] .folder-pop {
 .w-speed { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; justify-content: center; gap: 4px; }
 .w-speed-num { font-size: 24px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .w-speed-num small { font-size: 11px; font-weight: 500; color: var(--fg-muted); margin-left: 3px; }
-.w-abs-tr { position: absolute; top: 8px; right: 38px; }
-
 /* 汇率 */
 .w-fx { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 5px; }
 .w-fx-main { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
@@ -2218,7 +2226,7 @@ html[data-theme="light"] .folder-pop {
 .grid:not(.free) .tile.widget.type-translate.w-3 { grid-column: span 6; }
 .tile.widget.type-translate {
   container-type: inline-size;
-  min-height: 212px;
+  min-height: 228px;
 }
 .w-tr { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
 .w-tr-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; flex: 0 0 auto; }
@@ -2329,10 +2337,19 @@ html[data-theme="light"] .folder-pop {
 .w-tr-copy:hover { color: var(--fg); }
 .w-tr-copy[disabled] { opacity: 0.35; cursor: default; pointer-events: none; }
 
+/* 窄尺寸下仍保持左右双栏，只收紧工具条与内边距，避免翻译框被裁掉或上下堆叠 */
 @container (max-width: 430px) {
-  .w-tr-panes { grid-template-columns: 1fr; }
-  .w-tr-pane { min-height: 96px; }
+  .w-tr-bar { gap: 5px; }
+  .w-tr-langs { gap: 3px; }
+  .w-tr-langs .w-select { max-width: 82px; padding: 0 4px; font-size: 11px; }
+  .w-tr-swap { width: 24px; height: 26px; }
   .w-tr-status { display: none; }
+  .w-tr-actions { gap: 4px; }
+  .w-tr-bar .w-btn { height: 26px; padding: 0 7px; font-size: 11px; }
+  .w-tr-panes { min-height: 0; gap: 6px; }
+  .w-tr-pane { min-height: 0; }
+  .w-tr-pane-head { padding: 6px 7px 0; font-size: 9.5px; }
+  .w-tr-text, .w-tr-result { min-height: 0; padding: 4px 7px 7px; font-size: 11.5px; line-height: 1.55; }
 }
 
 /* 自由布局下保留紧凑双栏，避免被固定行高裁掉 */

@@ -1272,7 +1272,7 @@ function refreshPerm() {
 /* ---------- 关于 ---------- */
 
 function buildAbout() {
-  let version = '0.4.4';
+  let version = '0.4.5';
   try {
     if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.getManifest) {
       version = chrome.runtime.getManifest().version;

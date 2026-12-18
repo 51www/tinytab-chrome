@@ -2,7 +2,7 @@
 
 极简导航新标签页 Chrome 扩展。图标网格 + 分组 + 搜索 + 自由布局 + 图标定制 + 书签导入 + 小组件 + 壁纸库（含本地图片/视频上传）+ 跨设备同步（WebDAV 或自建 Node + SQLite 服务），无框架、无构建，扩展本身无后端。
 
-当前版本：`0.4.4`（修复新标签页壁纸闪白）
+当前版本：`0.4.5`（组件功能与样式修复）
 
 ## 安装
 
@@ -10,7 +10,7 @@
 2. 点「加载已解压的扩展程序」，选择本目录（含 `manifest.json` 的那一层）
 3. 新开标签页即生效；已开着的标签页需要刷新
 
-> 为什么不是 `.crx`：Chrome 已禁止非商店来源的 crx 直接安装，本地自用统一走「加载已解压」。`dist/tinytab-0.4.4.zip` 就是可直接解压后加载的离线包。
+> 为什么不是 `.crx`：Chrome 已禁止非商店来源的 crx 直接安装，本地自用统一走「加载已解压」。`dist/tinytab-0.4.5.zip` 就是可直接解压后加载的离线包。
 
 ## 权限与网络
 
@@ -135,18 +135,27 @@
 
 ### 方式二：自建服务（Node + SQLite，账号密码登录）
 
-配套的 `sync-server/` 是一个零构建的 Node 服务：Express + Node 22 内置 `node:sqlite`（免原生编译），账号密码（scrypt 加盐哈希）登录发 Bearer token，SQLite 存用户、token 哈希与同步文档。**不开放自助注册**：账号只能由管理员（你）在服务端用命令行创建，用户登录后可以在扩展里改自己的密码。
+配套的 `sync-server/` 是一个零构建的 Node 服务：Express + `node-sqlite3-wasm`（纯 JS/WASM 的 SQLite 驱动，Node 20+ 可用、免原生编译），账号密码（scrypt 加盐哈希）登录发 Bearer token，SQLite 存用户、token 哈希与同步文档。**不开放自助注册**：账号只能由管理员（你）在服务端创建——浏览器打开 `/admin` 管理后台，或用命令行；用户登录后可以在扩展里改自己的密码。
 
 本地跑起来（在 `sync-server` 目录）：
 
 ```powershell
 npm install
 npm start                                  # 默认 http://localhost:8787，首次启动自动建 data/sync.db
-npm run user:add -- alice 你的密码         # 管理员建账号（不写密码会交互隐藏输入）
+# 浏览器打开 http://localhost:8787/admin → 首次先设置管理员密码 → 登录后在页面里新建/重置/踢下线/删除用户
+npm run user:add -- alice 你的密码         # 或用命令行建账号（不写密码会交互隐藏输入）
 npm run user:list                          # 查看已有账号
-npm run user:passwd -- alice 新密码        # 管理员重置密码（该账号所有设备下线）
-npm test                                   # 接口测试（登录 / 改密 / 限流 / 同步乐观锁 / 参数校验）
+npm run user:passwd -- alice 新密码        # 命令行重置密码（该账号所有设备下线）
+npm run admin:reset                        # 忘记管理后台密码：清空后可重新初始化
+npm test                                   # 接口测试 15 项（账号认证 7 项 + 管理后台 8 项）
 ```
+
+管理后台（`/admin`）能做什么：
+
+- 首次访问无管理员密码时先设置（至少 8 位）；之后用管理员密码登录，Cookie 会话 7 天；右上角可改管理员密码、退出
+- 概览统计：账号数 / 已同步账号 / 在线设备 / 配置总大小
+- 用户列表：ID、用户名、创建时间、同步版本、最近同步、配置大小、在线设备数
+- 操作：**新建用户**（可随机生成 12 位密码）、**重置密码**（该用户全部设备下线）、**踢下线**（吊销登录态，保留配置）、**删除**（连带删除 token 与同步数据）
 
 然后到扩展 **设置 → 同步 → 自建服务**：
 
@@ -167,7 +176,7 @@ npm test                                   # 接口测试（登录 / 改密 / �
 | `GET /api/sync` | `{rev, updatedAt, data}`，带 `ETag: "rev-N"`，`If-None-Match` 命中返回 `304` |
 | `PUT /api/sync` | `{baseRev, data}`；`baseRev` 等于服务端当前 rev 则写入并 `rev+1`（`200 {rev, updatedAt}`），否则 `409 {conflict:true, rev, updatedAt, data}` 带回最新文档 |
 
-- 不提供 `POST /api/auth/register`（→ 404）；建号与管理员重置密码只能在本机用 `src/cli.js` 操作（`sync-server/package.json` 里的 `user:add` / `user:passwd` / `user:list` 脚本）
+- 不提供 `POST /api/auth/register`（→ 404）；建号与管理员重置密码只能在服务端操作：管理后台 `/admin`（Cookie 会话 + 写操作需 `X-Admin: 1`，已从 CORS 排除）或本机 CLI（`sync-server/package.json` 里的 `user:add` / `user:passwd` / `user:list` / `admin:reset`）
 - 扩展侧冲突策略与 WebDAV 一致：409 时比较本地与远端 `updatedAt`，远端新则采用远端，本地新则以服务端 rev 重试推送（最多 3 次）
 - 本地改动防抖 `1500ms` 自动推送；失败按 `5s / 15s / 45s` 退避重试，401/403/404/413 等不重试；状态实时显示在设置页状态行与顶栏同步状态点
 - 只保存 token（`tinytab.backend`：`{baseUrl, token, user, rev, etag, lastSyncAt}`），**不保存密码**，也不写入导出 JSON；退出登录会通知服务端吊销 token 并清空本机凭证
@@ -184,7 +193,7 @@ npm test                                   # 接口测试（登录 / 改密 / �
 ## 目录结构
 
 ```
-manifest.json          MV3 清单（v0.4.4）
+manifest.json          MV3 清单（v0.4.5）
 newtab.html            唯一页面（搜索下拉、全局查找、书签管理/壁纸库/组件商城容器）
 css/tokens.css         设计令牌（深/浅色、栅格、间距）
 css/app.css            组件与 M3 样式
@@ -214,11 +223,12 @@ js/bookmarks.js        书签管理应用
 js/webdav.js           WebDAV 同步（可选域名授权、MKCOL 建目录、GET/PUT、队列与退避重试）
 js/sync-backend.js     自建服务同步（登录/修改密码、Bearer、ETag、rev 乐观锁 409 重试、队列与退避重试）
 js/sync.js             同步总入口：按 tinytab.syncMode 路由到 webdav / sync-backend
-sync-server/           自建同步服务端（Express + node:sqlite，账号密码登录，测试与 .env.example）
+sync-server/           自建同步服务端（Express + node-sqlite3-wasm，Node 20+；账号密码登录；admin/ 为 /admin 管理后台静态页面；test/ 为接口测试）
 web/index.html         本地离线只读网页版
 tools/selftest.html    开发自测页（不随扩展加载，需通过 http(s) 或扩展页面运行以支持 IndexedDB）
 tools/run-selftest.mjs 无头 Chrome 自测脚本（内置本地静态服务器 + CDP 轮询结果）
 tools/test-sync-backend.mjs 自建服务端到端测试（真实 sync-server + 无头 Chrome，含设置页 UI 登录与改密流程）
+tools/test-admin-ui.mjs     管理后台 UI 端到端测试（无头 Chrome，初始化/建号/改密/踢下线/删除/修改管理员密码）
 ```
 
 数据结构（节选）：
@@ -271,18 +281,24 @@ tools/test-sync-backend.mjs 自建服务端到端测试（真实 sync-server + �
 
 `panel` 可选：`settings` / `add` / `memo` / `minimal` / `quickfind` / `bookmarks` / `wallpapers` / `store` / `widgets`（全部组件演示）。
 
-回归自测（241 项断言，覆盖 M1 + M2 + M3 + v0.3.1 + v0.4.0 本地壁纸与 WebDAV + v0.4.1 首页视觉与翻译组件 + v0.4.2 iTab 风格布局/设置面板与组件弹窗 + v0.4.3 组件宽高自由拉伸 + v0.4.4 首帧闪白修复）：
+回归自测（255 项断言，覆盖 M1 + M2 + M3 + v0.3.1 + v0.4.0 本地壁纸与 WebDAV + v0.4.1 首页视觉与翻译组件 + v0.4.2 iTab 风格布局/设置面板与组件弹窗 + v0.4.3 组件宽高自由拉伸 + v0.4.4 首帧闪白修复 + v0.4.5 组件小尺寸排版/联动/导出/持仓修复）：
 
 ```powershell
 node "E:\www\chromeProject\tinytab-chrome\tools\run-selftest.mjs"
 ```
 
-脚本会启动本地静态服务器（让 IndexedDB 在 http://127.0.0.1 可用）、拉起无头 Chrome 并轮询真实时间下的自测结果；底部应显示 `RESULT ALL PASS  通过 241 / 失败 0`。加 `--verbose` 可查看全部断言。
+脚本会启动本地静态服务器（让 IndexedDB 在 http://127.0.0.1 可用）、拉起无头 Chrome 并轮询真实时间下的自测结果；底部应显示 `RESULT ALL PASS  通过 255 / 失败 0`。加 `--verbose` 可查看全部断言。
 
 自建同步端到端测试（会起临时 SQLite 的真实 `sync-server` + 无头 Chrome，覆盖管理员建号/无自助注册/登录/推送/304/冲突/退出/设置页 UI/修改密码共 48 项）：
 
 ```powershell
-node --disable-warning=ExperimentalWarning "E:\www\chromeProject\tinytab-chrome\tools\test-sync-backend.mjs"
+node "E:\www\chromeProject\tinytab-chrome\tools\test-sync-backend.mjs"
+```
+
+管理后台 UI 端到端测试（无头 Chrome 走完初始化管理员密码 → 建号 → 改密 → 踢下线 → 删除 → 退出重登 → 修改管理员密码，共 37 项；加 `--screenshot <目录>` 可保存页面截图）：
+
+```powershell
+node "E:\www\chromeProject\tinytab-chrome\tools\test-admin-ui.mjs"
 ```
 
 > 说明：`local-wallpaper.js` 在 `file://` 下会拒绝打开 IndexedDB（部分 Chromium 会挂起 `indexedDB.open`），因此 `file://` 预览不支持上传本地壁纸；扩展页面（`chrome-extension://`）与 http(s) 页面正常。Node 逻辑测试（55 项）与无头 Chrome 自测分别覆盖纯逻辑与界面/模块集成。
@@ -293,7 +309,7 @@ node --disable-warning=ExperimentalWarning "E:\www\chromeProject\tinytab-chrome\
 - 本地壁纸二进制只存当前浏览器本机 IndexedDB：**不同步到 WebDAV，也不随导出 JSON 跨设备迁移**；远程配置引用了本机不存在的 `local:<id>` 时会退回默认渐变；卸载扩展/清理站点数据会丢失本地壁纸
 - 本地图片上传上限 25MB（自动压缩到最长边 2560px WebP；GIF 保留原文件），本地视频上限 80MB（原文件保存，Chrome 能否解码取决于视频编码）
 - WebDAV 建议使用 HTTPS 与应用专用密码；密码以明文存于本机 `chrome.storage.local`。仅支持标准 GET/PUT/MKCOL；需要服务端允许这几个方法，自签名证书或特殊鉴权可能连接失败；同步冲突按 `updatedAt` 较新覆盖较旧，不做字段级合并
-- 自建服务：账号不开放自助注册，只能由管理员在服务端用 `npm run user:add` 创建；扩展只保存 Bearer token（不存密码），但 token 本身等同登录态，请勿泄露 `tinytab.backend`；服务端 token 不设过期时间（退出登录/修改密码/管理员重置密码即吊销）、未内置 HTTPS，公网部署请自行加 HTTPS 反代；`sync-server` 需要 Node ≥ 22.5（使用内置 `node:sqlite`）；同样不做字段级合并，冲突按 `updatedAt` 较新覆盖较旧
+- 自建服务：账号不开放自助注册，只能由管理员在服务端的管理后台 `/admin` 或 `npm run user:add` 创建；管理后台管理员密码存 `meta` 表（scrypt），会话 Cookie `tt_admin` 7 天，忘记密码用 `npm run admin:reset` 重置；扩展只保存 Bearer token（不存密码），但 token 本身等同登录态，请勿泄露 `tinytab.backend`；服务端 token 不设过期时间（退出登录/修改密码/管理员重置密码即吊销）、未内置 HTTPS，公网部署请自行加 HTTPS 反代；`sync-server` 需要 Node ≥ 20（SQLite 驱动为 `node-sqlite3-wasm` 纯 JS/WASM，免编译）；同样不做字段级合并，冲突按 `updatedAt` 较新覆盖较旧
 - 联网内容源当前实测可用：Open-Meteo、必应壁纸、Picsum（Unsplash 图库）、deepin（GitHub raw）、百度热搜、头条热榜、open.er-api、MyMemory、hitokoto、iciba、eastmoney、Cloudflare 测速；微博/知乎/B 站/抖音热搜、Wallhaven（超时）、360 壁纸、Unsplash 官方 API、今日诗词在线接口当前不可用：热搜只保留百度 + 头条，播客榜/今日诗词使用本地内容包，每日英语/每日一言有本地兜底
 - `web/index.html` 为只读浏览器，不提供编辑能力；数据只在内存处理
 - 站点图标依赖浏览器本地缓存：没访问过的站点会显示「首字 + 稳定色」文字图标

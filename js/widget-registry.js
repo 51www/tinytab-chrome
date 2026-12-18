@@ -583,11 +583,12 @@ const holiday = {
         return;
       }
       const range = h.start === h.end ? h.start : `${h.start.slice(5)} ~ ${h.end.slice(5)}`;
+      const totalDays = daysBetween(new Date(`${h.start}T00:00:00`), new Date(`${h.end}T00:00:00`)) + 1;
       body.append(
         el('div', { class: 'w-holiday' }, [
           el('div', { class: 'w-sub', text: h.state === 'ongoing' ? `${h.name}假期中 🎉` : `距离 ${h.name}` }),
           el('div', { class: 'w-big', text: h.state === 'ongoing' ? '放假中' : `${h.days} 天` }),
-          el('div', { class: 'w-hint', text: `${range} · 共 ${h.days} 天${h.est ? '（估算）' : ''}` })
+          el('div', { class: 'w-hint', text: `${range} · 共 ${totalDays} 天${h.est ? '（估算）' : ''}` })
         ])
       );
     };
@@ -1016,19 +1017,24 @@ const converter = {
       else if (Number.isFinite(r)) out.textContent = formatNumber(r, 8);
       else out.textContent = state.cat === 'base' ? '进制不匹配' : '无法换算';
     };
-    catSel.addEventListener('change', () => {
-      state.cat = catSel.value;
-      fromSel = selectEl(unitOptions(state.cat), firstUnit(state.cat), { 'aria-label': '源单位' });
-      toSel = selectEl(unitOptions(state.cat), secondUnit(state.cat), { 'aria-label': '目标单位' });
-      rebuild();
-      persist();
-    });
-    [fromSel, toSel].forEach((s) => {
+    const bindUnitEvents = (s) => {
       s.addEventListener('change', () => {
         paint();
         persist();
       });
+    };
+    catSel.addEventListener('change', () => {
+      state.cat = catSel.value;
+      fromSel = selectEl(unitOptions(state.cat), firstUnit(state.cat), { 'aria-label': '源单位' });
+      toSel = selectEl(unitOptions(state.cat), secondUnit(state.cat), { 'aria-label': '目标单位' });
+      bindUnitEvents(fromSel);
+      bindUnitEvents(toSel);
+      rebuild();
+      paint();
+      persist();
     });
+    bindUnitEvents(fromSel);
+    bindUnitEvents(toSel);
     valInput.addEventListener('input', () => {
       paint();
       persist();
@@ -1114,8 +1120,10 @@ const english = {
         render();
       } catch {
         if (!alive) return;
-        const [en, zh] = ENGLISH_FALLBACK[dayOfYear() % ENGLISH_FALLBACK.length];
-        api.save({ cache: { date: today, content: en, note: zh, tts: '', src: 'local' } });
+        const offset = Number(d().offset) || 0;
+        const nextOffset = force ? offset + 1 : offset;
+        const [en, zh] = ENGLISH_FALLBACK[(((dayOfYear() + nextOffset) % ENGLISH_FALLBACK.length) + ENGLISH_FALLBACK.length) % ENGLISH_FALLBACK.length];
+        api.save({ offset: nextOffset, cache: { date: today, content: en, note: zh, tts: '', src: 'local' } });
         render();
       }
     };
@@ -1219,8 +1227,9 @@ const quote = {
       } catch {
         if (!alive) return;
         const offset = Number(d().offset) || 0;
-        const [text, from] = QUOTES[(((dayOfYear() + offset) % QUOTES.length) + QUOTES.length) % QUOTES.length];
-        api.save({ cache: { date: today, text, from, src: 'local' } });
+        const nextOffset = force ? offset + 1 : offset;
+        const [text, from] = QUOTES[(((dayOfYear() + nextOffset) % QUOTES.length) + QUOTES.length) % QUOTES.length];
+        api.save({ offset: nextOffset, cache: { date: today, text, from, src: 'local' } });
         render();
       }
     };
@@ -1264,12 +1273,13 @@ const avatar = {
         render();
       });
       dice.title = '换一个样式';
+      const currentText = () => input.value.trim() || 'TinyTab';
       const svgBtn = btn('SVG', 'w-btn w-btn-xs', () => {
-        downloadText('tinytab-avatar.svg', avatarSvg(text || 'TinyTab', variant), 'image/svg+xml');
+        downloadText('tinytab-avatar.svg', avatarSvg(currentText(), variant), 'image/svg+xml');
       });
       const pngBtn = btn('PNG', 'w-btn w-btn-xs', () => {
         const img = new Image();
-        const url = URL.createObjectURL(new Blob([avatarSvg(text || 'TinyTab', variant)], { type: 'image/svg+xml' }));
+        const url = URL.createObjectURL(new Blob([avatarSvg(currentText(), variant)], { type: 'image/svg+xml' }));
         img.onload = () => {
           const canvas = document.createElement('canvas');
           canvas.width = 512;

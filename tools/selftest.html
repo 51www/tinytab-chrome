@@ -1090,6 +1090,147 @@ async function run() {
   storeMod.removeWidget(rz.id);
   await sleep(220);
 
+  // 22.13 组件功能与样式修复（v0.4.5）：小尺寸排版 / 假期天数 / 换算联动 / 头像导出 / 离线换一句 / 股市持仓
+  const libMod = await import('../js/widget-lib.js');
+  const wpSz = storeMod.addWidget('wallpaper', homeGroupId, { w: 1, h: 1 });
+  const trSz = storeMod.addWidget('translate', homeGroupId, { w: 1, h: 1 });
+  await sleep(360);
+  const wpSzTile = d.querySelector(`#grid .tile.widget[data-id="${wpSz.id}"]`);
+  const wpSzBody = wpSzTile && wpSzTile.querySelector('.widget-body');
+  must(
+    !!wpSzTile && !!wpSzBody && wpSzBody.scrollWidth <= wpSzBody.clientWidth + 1 && wpSzBody.scrollHeight <= wpSzBody.clientHeight + 1,
+    '小尺寸壁纸组件按钮自动换行，不再横向裁切'
+  );
+  const trSzTile = d.querySelector(`#grid .tile.widget[data-id="${trSz.id}"]`);
+  const trSzBody = trSzTile && trSzTile.querySelector('.widget-body');
+  must(
+    !!trSzTile && w.getComputedStyle(trSzTile.querySelector('.w-tr-panes')).gridTemplateColumns.split(' ').length === 2 && trSzBody.scrollHeight <= trSzBody.clientHeight + 1,
+    '小尺寸翻译组件仍保持左右双栏且内容不被裁切'
+  );
+  storeMod.removeWidget(wpSz.id);
+  storeMod.removeWidget(trSz.id);
+  await sleep(220);
+
+  const holW = storeMod.addWidget('holiday', homeGroupId, { w: 1, h: 1 });
+  await sleep(300);
+  const holHint = d.querySelector(`#grid .tile.widget[data-id="${holW.id}"] .w-holiday .w-hint`);
+  const nh = libMod.nextHoliday(new w.Date());
+  const nhTotal = nh ? libMod.daysBetween(new w.Date(`${nh.start}T00:00:00`), new w.Date(`${nh.end}T00:00:00`)) + 1 : 0;
+  must(!!holHint && nh && holHint.textContent.includes(`共 ${nhTotal} 天`), `下一个假期显示区间总天数（应为共 ${nhTotal} 天，而非倒计时天数）`);
+  storeMod.removeWidget(holW.id);
+  await sleep(180);
+
+  const cvW = storeMod.addWidget('converter', homeGroupId, { w: 2, h: 1 });
+  await sleep(320);
+  const cvTile = () => d.querySelector(`#grid .tile.widget[data-id="${cvW.id}"]`);
+  const cvCat = cvTile().querySelector('.w-conv select[aria-label="换算类别"]');
+  cvCat.value = 'temp';
+  cvCat.dispatchEvent(new w.Event('change', { bubbles: true }));
+  await sleep(80);
+  const cvIn = cvTile().querySelector('.w-input[aria-label="待换算数值"]');
+  cvIn.value = '100';
+  cvIn.dispatchEvent(new w.Event('input', { bubbles: true }));
+  const cvTo = cvTile().querySelector('select[aria-label="目标单位"]');
+  cvTo.value = 'F';
+  cvTo.dispatchEvent(new w.Event('change', { bubbles: true }));
+  await sleep(80);
+  must(Math.abs(parseFloat(cvTile().querySelector('.w-conv-out').textContent) - 212) < 0.01, '换算器切换类别后目标单位下拉仍会联动计算（100°C → 212°F）');
+  cvCat.value = 'length';
+  cvCat.dispatchEvent(new w.Event('change', { bubbles: true }));
+  await sleep(80);
+  const cvOutAfterCat = parseFloat(cvTile().querySelector('.w-conv-out').textContent);
+  const cvToLen = cvTile().querySelector('select[aria-label="目标单位"]');
+  cvToLen.value = 'm';
+  cvToLen.dispatchEvent(new w.Event('change', { bubbles: true }));
+  const cvFromLen = cvTile().querySelector('select[aria-label="源单位"]');
+  cvFromLen.value = 'km';
+  cvFromLen.dispatchEvent(new w.Event('change', { bubbles: true }));
+  await sleep(80);
+  must(Number.isFinite(cvOutAfterCat) && Math.abs(parseFloat(cvTile().querySelector('.w-conv-out').textContent) - 100000) < 1, '换算器切换类别立即刷新结果，且新单位下拉继续可换算（100km → 100000m）');
+  storeMod.removeWidget(cvW.id);
+  await sleep(180);
+
+  const av = storeMod.addWidget('avatar', homeGroupId, { w: 2, h: 1 });
+  await sleep(280);
+  const avTile = d.querySelector(`#grid .tile.widget[data-id="${av.id}"]`);
+  const avInput = avTile.querySelector('.w-avatar-side .w-input');
+  avInput.value = '新昵称';
+  avInput.dispatchEvent(new w.Event('input', { bubbles: true }));
+  const avBtns = avTile.querySelectorAll('.w-avatar-side .w-btn');
+  const origCreate = w.URL.createObjectURL;
+  const origAnchorClick = w.HTMLAnchorElement.prototype.click;
+  let avBlob = null;
+  w.URL.createObjectURL = (b) => {
+    avBlob = b;
+    return origCreate.call(w.URL, b);
+  };
+  w.HTMLAnchorElement.prototype.click = function () {};
+  avBtns[1].click();
+  await sleep(80);
+  const avText = avBlob ? await avBlob.text() : '';
+  w.URL.createObjectURL = origCreate;
+  w.HTMLAnchorElement.prototype.click = origAnchorClick;
+  must(avText === libMod.avatarSvg('新昵称', 0), '头像导出 SVG 使用输入框最新文字');
+  storeMod.removeWidget(av.id);
+  await sleep(180);
+
+  const origFetchOffline = w.fetch;
+  w.fetch = async () => {
+    throw new Error('offline');
+  };
+  const enW = storeMod.addWidget('english', homeGroupId, { w: 2, h: 1 });
+  await waitUntil(() => enW && storeMod.get().widgets.find((x) => x.id === enW.id)?.data?.cache?.src === 'local', 2500);
+  const enBefore = storeMod.get().widgets.find((x) => x.id === enW.id).data.cache.content;
+  [...d.querySelectorAll(`#grid .tile.widget[data-id="${enW.id}"] button`)].find((b) => b.textContent.includes('换一句')).click();
+  await waitUntil(() => storeMod.get().widgets.find((x) => x.id === enW.id)?.data?.offset === 1, 2500);
+  await sleep(80);
+  const enAfter = storeMod.get().widgets.find((x) => x.id === enW.id).data.cache.content;
+  must(enBefore !== enAfter, '离线时「每日英语」换一句会轮换下一条本地句子');
+  storeMod.removeWidget(enW.id);
+  const qtW = storeMod.addWidget('quote', homeGroupId, { w: 2, h: 1 });
+  await waitUntil(() => qtW && storeMod.get().widgets.find((x) => x.id === qtW.id)?.data?.cache?.src === 'local', 2500);
+  const qtBefore = storeMod.get().widgets.find((x) => x.id === qtW.id).data.cache.text;
+  [...d.querySelectorAll(`#grid .tile.widget[data-id="${qtW.id}"] button`)].find((b) => b.textContent.includes('换一句')).click();
+  await waitUntil(() => storeMod.get().widgets.find((x) => x.id === qtW.id)?.data?.offset === 1, 2500);
+  await sleep(80);
+  const qtAfter = storeMod.get().widgets.find((x) => x.id === qtW.id).data.cache.text;
+  must(qtBefore !== qtAfter, '离线时「每日一言」换一句会轮换下一条本地句子');
+  storeMod.removeWidget(qtW.id);
+  await sleep(180);
+
+  const fxW = storeMod.addWidget('fx', homeGroupId, { w: 2, h: 1 });
+  await sleep(260);
+  const fxTile = d.querySelector(`#grid .tile.widget[data-id="${fxW.id}"]`);
+  must(!!fxTile && !!fxTile.querySelector('.widget-cfg') && !fxTile.querySelector('.w-abs-tr'), '汇率组件只在头部保留一个设置入口，不再出现重复悬浮齿轮');
+  fxTile.querySelector('.widget-cfg').click();
+  await sleep(80);
+  must(!!d.querySelector(`#grid .tile.widget[data-id="${fxW.id}"] .w-config`), '汇率组件从头部设置进入金额与币种编辑');
+  storeMod.removeWidget(fxW.id);
+  const spW = storeMod.addWidget('speedtest', homeGroupId, { w: 1, h: 1 });
+  await sleep(260);
+  const spTile = d.querySelector(`#grid .tile.widget[data-id="${spW.id}"]`);
+  must(!!spTile && !!spTile.querySelector('.widget-cfg') && !spTile.querySelector('.w-abs-tr'), '测速组件只在头部保留一个设置入口，不再出现重复悬浮齿轮');
+  storeMod.removeWidget(spW.id);
+  await sleep(180);
+
+  const stW = storeMod.addWidget('stock', homeGroupId, { w: 2, h: 1 });
+  await waitUntil(() => storeMod.get().widgets.find((x) => x.id === stW.id), 1500);
+  await sleep(200);
+  w.fetch = origFetchOffline;
+  storeMod.updateWidget(stW.id, {
+    cache: { ts: Date.now(), quotes: { '600519': { code: '600519', name: '贵州茅台', price: 1600, pct: 1.5, change: 20 } } },
+    holdings: [{ code: '600519', shares: 100, cost: 1500 }]
+  });
+  storeMod.setWidgetSize(stW.id, 3);
+  await sleep(360);
+  const stTile = d.querySelector(`#grid .tile.widget[data-id="${stW.id}"]`);
+  must(!!stTile && stTile.querySelector('.w-stock-pct.is-up') && stTile.textContent.includes('+1.50%'), '股市组件有行情时正常显示涨跌幅与涨色');
+  const stDash = [...stTile.querySelectorAll('.w-stock-pct')].find((n) => n.textContent === '—');
+  must(!!stDash && !stDash.classList.contains('is-up') && !stDash.classList.contains('is-down'), '股市组件无行情时占位符保持中性色，不再显示为红色下跌');
+  must(stTile.textContent.includes('持仓浮盈') && stTile.textContent.includes('+10000'), '股市持仓按 6 位代码匹配行情并计算浮盈');
+  storeMod.removeWidget(stW.id);
+  await sleep(180);
+
   // 21. 导出结构与持久化（I8）
   const exportObj = JSON.parse(storeMod.exportJSON());
   must(exportObj.settings && exportObj.settings.layout === 'flow' && Array.isArray(exportObj.groups) && Array.isArray(exportObj.links), '导出 JSON 含 M2 设置与数据结构');

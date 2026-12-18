@@ -198,11 +198,34 @@ const FALLBACK_DEF = {
   }
 };
 
+const CLEAR_VALUES = {
+  text: '',
+  input: '',
+  name: '',
+  date: '',
+  url: '',
+  screenshot: '',
+  value: '',
+  todos: [],
+  events: [],
+  habits: [],
+  cities: [],
+  holdings: [],
+  codes: [],
+  offset: 0,
+  cache: null,
+  rates: null,
+  ts: 0,
+  last: null,
+  work: 25,
+  break: 5
+};
+
 function clearWidget(widget) {
   const data = widget.data || {};
   const patch = {};
-  for (const key of ['text', 'input', 'todos', 'events', 'habits', 'cache', 'offset']) {
-    if (key in data) patch[key] = key === 'todos' || key === 'events' || key === 'habits' ? [] : key === 'offset' ? 0 : key === 'cache' ? null : '';
+  for (const [key, empty] of Object.entries(CLEAR_VALUES)) {
+    if (key in data) patch[key] = Array.isArray(empty) ? [] : empty;
   }
   if (!Object.keys(patch).length) {
     toast('这个组件没有可清空的内容', 'info', 1600);
