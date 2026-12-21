@@ -317,6 +317,7 @@ async function run() {
   must(!!sRow && sRow.textContent.includes('用 必应 搜索'), `普通输入显示「用 必应 搜索」（实际：${sRow ? sRow.textContent.slice(0, 60) : 'null'} / engine=${S().settings.searchEngine} / panel=${d.getElementById('search-panel').className}）`);
 
   const engineBefore = d.getElementById('engine-btn').textContent;
+  must(Number(w.getComputedStyle(d.querySelector('.searchbar')).zIndex) > 0, '搜索框层叠上下文高于图标与组件网格，下拉建议不被遮挡');
   sInput.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
   await sleep(250);
   const engineAfter = d.getElementById('engine-btn').textContent;

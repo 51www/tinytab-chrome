@@ -1390,7 +1390,10 @@ body[data-label-size="lg"] .tile .label { font-size: 13.5px; }
 .widget-size:hover { background: var(--surface-2); color: var(--fg); }
 
 /* ---------- 搜索下拉面板（D3 / D4 / D5 / D8 / D11） ---------- */
-.searchbar { position: relative; }
+.searchbar {
+  position: relative;
+  z-index: 20; /* 搜索框自身有 backdrop-filter 会形成层叠上下文，需整体抬到图标/组件网格之上 */
+}
 
 .search-panel {
   position: absolute;
