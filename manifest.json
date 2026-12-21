@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "小签 TinyTab",
   "version": "0.4.6",
-  "description": "极简导航新标签页：图标网格、分组、搜索框、小组件、壁纸与跨设备同步（WebDAV / 自建服务）。无框架、无追踪。",
+  "description": "极简导航新标签页：图标网格、分组、搜索框、小组件、壁纸与 WebDAV 跨设备同步。无框架、无追踪。",
   "minimum_chrome_version": "110",
   "chrome_url_overrides": {
     "newtab": "newtab.html"

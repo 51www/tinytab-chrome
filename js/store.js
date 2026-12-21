@@ -26,7 +26,6 @@ import { isLocalRef, getLocalPreviewSync } from './local-wallpaper.js';
 
 export const CONFIG_KEY = 'tinytab.config';
 export const CREDS_KEY = 'tinytab.dav';
-export const BACKEND_KEY = 'tinytab.backend';
 export const SYNC_MODE_KEY = 'tinytab.syncMode';
 export const HISTORY_KEY = 'tinytab.history';
 export const DUE_KEY = 'tinytab.wallpaperDue';

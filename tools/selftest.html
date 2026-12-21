@@ -1245,6 +1245,10 @@ async function run() {
   const syncMod = await mod('sync.js');
   must(syncMod.HOURLY_MS === 3600000 && typeof syncMod.hourlyTick === 'function' && typeof syncMod.startHourlyTimer === 'function', 'WebDAV 每小时定时同步模块已加载');
   must(typeof syncMod.hourlyEnabled === 'function' && syncMod.hourlyEnabled() === true, '每小时定时同步默认开启');
+  must(syncMod.MODES.join(',') === 'off,webdav' && !('backend' in syncMod), '同步方式仅保留关闭 / WebDAV，自建服务已移除');
+  const syncSegLabels = [...d.querySelectorAll('[data-seg="syncMode"] button')].map((b) => b.textContent.trim());
+  must(syncSegLabels.join('|') === '关闭|WebDAV', `设置页同步分段仅显示 关闭 / WebDAV（实际：${syncSegLabels.join(' / ')}）`);
+  must(!d.querySelector('[data-pane="backend"]') && !drawerText.includes('自建服务'), '设置页不再包含自建服务面板');
 
   storeMod.setSetting('footerQuote', true);
   await sleep(260);

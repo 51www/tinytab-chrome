@@ -1,6 +1,6 @@
 # 小签 TinyTab
 
-极简导航新标签页 Chrome 扩展。图标网格 + 分组 + 搜索 + 自由布局 + 图标定制 + 书签导入 + 小组件 + 壁纸库（含本地图片/视频上传）+ 跨设备同步（WebDAV 或自建 Node + SQLite 服务），无框架、无构建，扩展本身无后端。
+极简导航新标签页 Chrome 扩展。图标网格 + 分组 + 搜索 + 自由布局 + 图标定制 + 书签导入 + 小组件 + 壁纸库（含本地图片/视频上传）+ WebDAV 跨设备同步，无框架、无构建，扩展本身无后端。
 
 当前版本：`0.4.6`（翻译组件留白与间距优化）
 
@@ -16,7 +16,7 @@
 
 | 权限 | 用途 |
 |---|---|
-| `storage` | 存配置（`tinytab.config`）、同步凭证（`tinytab.dav` WebDAV 凭证、`tinytab.backend` 自建服务 token、`tinytab.syncMode` 当前同步方式）、搜索历史（`tinytab.history`）、待添加队列（`tinytab.pending`） |
+| `storage` | 存配置（`tinytab.config`）、同步凭证（`tinytab.dav` WebDAV 凭证、`tinytab.syncMode` 当前同步方式）、搜索历史（`tinytab.history`）、待添加队列（`tinytab.pending`） |
 | `favicon` | 走浏览器本地图标缓存渲染站点图标，不联网抓站 |
 | `bookmarks` | 「书签管理」应用读写 Chrome 书签，以及 `Alt+C` 全局查找包含 Chrome 书签 |
 | `contextMenus` | 页面右键「添加此页到 TinyTab」、链接右键「添加此链接到 TinyTab」 |
@@ -24,7 +24,7 @@
 | `alarms` | 壁纸自动切换的周期任务 |
 | `unlimitedStorage` | 保存本地壁纸 IndexedDB（图片/视频）、上传图标 dataURL、壁纸收藏、组件缓存等较大数据 |
 | `omnibox`（非权限字段） | 地址栏关键字 `tt` 搜索链接与文件夹子项，`q:` 前缀走必应 |
-| `optional_host_permissions: <all_urls>` | **不默认授予**；设置 → 同步里保存 WebDAV 连接或登录自建服务时按对应服务器域名单独申请，设置 → 实验功能也可手动申请全站权限，可随时在扩展详情撤销 |
+| `optional_host_permissions: <all_urls>` | **不默认授予**；设置 → 同步里保存 WebDAV 连接时按对应服务器域名单独申请，设置 → 实验功能也可手动申请全站权限，可随时在扩展详情撤销 |
 
 `host_permissions` 逐项对应功能（默认配置首屏不请求，只有用到对应组件 / 壁纸 / 联想 / 同步时才访问）：
 
@@ -44,7 +44,7 @@
 | `raw.githubusercontent.com` | deepin 壁纸仓库图片 |
 | `wallhaven.cc` | Wallhaven 壁纸源（当前网络可能超时） |
 
-没有埋点、没有第三方 SDK、没有内置账号体系。后台 Service Worker（`js/background.js`）负责：右键菜单、工具栏一键添加、地址栏 `tt`、壁纸自动切换定时。所有数据都保存在本机、你自己的 WebDAV 目录，或你自己部署的 `sync-server/`（账号密码只保存在你自建的 SQLite 里）。
+没有埋点、没有第三方 SDK、没有内置账号体系。后台 Service Worker（`js/background.js`）负责：右键菜单、工具栏一键添加、地址栏 `tt`、壁纸自动切换定时。所有数据都保存在本机或你自己的 WebDAV 目录。
 
 ## 交互
 
@@ -116,11 +116,11 @@
 
 `web/index.html` 单文件零外链，`file://` 直接打开：选择/拖入导出的 JSON 或加载示例，只读渲染分组、链接、文件夹与主题；不请求网络，数据只在内存处理。也可从 设置 → 实验功能 → 打开网页版进入。
 
-## 跨设备同步（WebDAV / 自建服务）
+## 跨设备同步（WebDAV）
 
-已移除原 GitHub Gist 同步（国内访问 api.github.com / raw.githubusercontent.com 不稳定），改为两种可选方式，在 **设置 → 同步** 顶部分段控件里切换「关闭 / WebDAV / 自建服务」。两种方式的凭证分开保存在本机，切换不会丢配置；只有当前选中的方式会参与推拉。
+同步只支持 WebDAV，不再内置自建服务。在 **设置 → 同步** 里选择「关闭 / WebDAV」，凭证保存在本机 `tinytab.dav`，与导出 JSON、远程配置文件隔离。
 
-### 方式一：WebDAV
+### WebDAV
 
 适用于坚果云、Nextcloud、群晖、Alist 等任意标准 WebDAV 目录。
 
@@ -130,65 +130,18 @@
 4. 之后可随时点「立即推送 / 立即拉取 / 断开」，顶栏同步状态点也可点击拉取
 
 - 推拉单任务串行；首次 PUT 遇到父目录不存在（404/409）会自动用 MKCOL 逐级创建远程目录
+- 默认开启 **每小时定时同步**（设置 → 同步 → WebDAV 可关闭）：先检查远端，远端比本机新就拉取覆盖，本地较新就把本地改动推上去，否则只记录已是最新；跨标签页共用上次同步时间，断网恢复/页面重新可见时也会补检查
+- 设置里显示上次同步时间与每小时定时同步开关状态
 - 凭证（地址/路径/用户名/密码）单独存本机 `chrome.storage.local` 的 `tinytab.dav`，**不会**写进导出 JSON，也不会上传到远程配置文件；密码为本机明文存储，建议使用 HTTPS 与应用专用密码
 - 远程配置文件为 UTF-8 JSON（`Content-Type: application/json`），只包含 `tinytab.config`
-
-### 方式二：自建服务（Node + SQLite，账号密码登录）
-
-配套的 `sync-server/` 是一个零构建的 Node 服务：Express + `node-sqlite3-wasm`（纯 JS/WASM 的 SQLite 驱动，Node 20+ 可用、免原生编译），账号密码（scrypt 加盐哈希）登录发 Bearer token，SQLite 存用户、token 哈希与同步文档。**不开放自助注册**：账号只能由管理员（你）在服务端创建——浏览器打开 `/admin` 管理后台，或用命令行；用户登录后可以在扩展里改自己的密码。
-
-本地跑起来（在 `sync-server` 目录）：
-
-```powershell
-npm install
-npm start                                  # 默认 http://localhost:8787，首次启动自动建 data/sync.db
-# 浏览器打开 http://localhost:8787/admin → 首次先设置管理员密码 → 登录后在页面里新建/重置/踢下线/删除用户
-npm run user:add -- alice 你的密码         # 或用命令行建账号（不写密码会交互隐藏输入）
-npm run user:list                          # 查看已有账号
-npm run user:passwd -- alice 新密码        # 命令行重置密码（该账号所有设备下线）
-npm run admin:reset                        # 忘记管理后台密码：清空后可重新初始化
-npm test                                   # 接口测试 15 项（账号认证 7 项 + 管理后台 8 项）
-```
-
-管理后台（`/admin`）能做什么：
-
-- 首次访问无管理员密码时先设置（至少 8 位）；之后用管理员密码登录，Cookie 会话 7 天；右上角可改管理员密码、退出
-- 概览统计：账号数 / 已同步账号 / 在线设备 / 配置总大小
-- 用户列表：ID、用户名、创建时间、同步版本、最近同步、配置大小、在线设备数
-- 操作：**新建用户**（可随机生成 12 位密码）、**重置密码**（该用户全部设备下线）、**踢下线**（吊销登录态，保留配置）、**删除**（连带删除 token 与同步数据）
-
-然后到扩展 **设置 → 同步 → 自建服务**：
-
-1. 服务地址填 `http://localhost:8787`（公网部署填你的 HTTPS 域名）
-2. 填用户名和密码点「登录」（用户名 2–32 位字母/数字/中文/`_ . -`，密码 6–128 位）
-3. 浏览器会按该服务域名申请一次 host 权限（选择允许）；登录成功后自动拉取云端配置，服务端为空则把本地配置推上去
-4. 其它设备填同一地址、用同一账号登录即可同步；可随时「立即推送 / 立即拉取 / 退出登录」
-5. 登录后账号行会多出「修改密码」按钮：填原密码 + 新密码确认即可；改完本机保持登录，**其它设备会被服务端强制下线**，需用新密码重新登录
-
-接口与规则：
-
-| 接口 | 说明 |
-|---|---|
-| `POST /api/auth/login` | `{username, password}` → `{token, user}`；错误 `401`，同一 IP+用户名 10 分钟内失败 10 次 `429` |
-| `POST /api/auth/password` | 需 Bearer；`{oldPassword, newPassword}` → `{ok:true}`；原密码错 `401`，新密码不合规 `400`，新旧相同 `400`；成功后吊销该账号其它设备的 token（当前设备保留） |
-| `POST /api/auth/logout` | 吊销当前 Bearer token |
-| `GET /api/me` | `{user, rev, updatedAt}`，用于校验 token |
-| `GET /api/sync` | `{rev, updatedAt, data}`，带 `ETag: "rev-N"`，`If-None-Match` 命中返回 `304` |
-| `PUT /api/sync` | `{baseRev, data}`；`baseRev` 等于服务端当前 rev 则写入并 `rev+1`（`200 {rev, updatedAt}`），否则 `409 {conflict:true, rev, updatedAt, data}` 带回最新文档 |
-
-- 不提供 `POST /api/auth/register`（→ 404）；建号与管理员重置密码只能在服务端操作：管理后台 `/admin`（Cookie 会话 + 写操作需 `X-Admin: 1`，已从 CORS 排除）或本机 CLI（`sync-server/package.json` 里的 `user:add` / `user:passwd` / `user:list` / `admin:reset`）
-- 扩展侧冲突策略与 WebDAV 一致：409 时比较本地与远端 `updatedAt`，远端新则采用远端，本地新则以服务端 rev 重试推送（最多 3 次）
-- 本地改动防抖 `1500ms` 自动推送；失败按 `5s / 15s / 45s` 退避重试，401/403/404/413 等不重试；状态实时显示在设置页状态行与顶栏同步状态点
-- 只保存 token（`tinytab.backend`：`{baseUrl, token, user, rev, etag, lastSyncAt}`），**不保存密码**，也不写入导出 JSON；退出登录会通知服务端吊销 token 并清空本机凭证
-- 公网部署务必放在 HTTPS 后面（Nginx / Caddy 反向代理），反向代理需保留 `Authorization`、`If-None-Match` 头并透传 `ETag`；`PORT`、`DB_PATH` 可在 `sync-server/.env` 配置（见 `.env.example`）
-- 旧版本升级：没有 `tinytab.syncMode` 且本机已保存过 WebDAV 地址的用户，首次启动自动迁移为「WebDAV」
 
 ### 共用规则
 
 - 本地改动（添加/编辑/排序、组件、设置等）防抖 `1500ms` 后自动推送；失败按 `5s / 15s / 45s` 退避，最多 3 次
-- 首次绑定或更换服务器/账号时强制先拉远端，避免本地种子数据覆盖已有配置
+- 首次绑定或更换服务器时强制先拉远端，避免本地种子数据覆盖已有配置
 - 搜索历史、壁纸轮换时间、本地壁纸二进制不同步；组件数据/壁纸收藏/在线壁纸 URL 随 `tinytab.config` 同步
 - 顶栏同步状态点：未配置时点击打开设置；已配置时点击立即拉取
+- 旧版本若仍保存 `tinytab.syncMode = backend`，启动时会自动迁移：本机有 WebDAV 地址则切到 WebDAV，否则回到关闭状态
 
 ## 目录结构
 
@@ -221,14 +174,11 @@ js/iconlib.js / icons.js / sites.js   图标库、图标渲染降级、内置站
 js/dialog.js / prompt.js / menu.js / ui.js / platform.js   弹窗、菜单、toast、平台封装
 js/bookmarks.js        书签管理应用
 js/webdav.js           WebDAV 同步（可选域名授权、MKCOL 建目录、GET/PUT、队列与退避重试）
-js/sync-backend.js     自建服务同步（登录/修改密码、Bearer、ETag、rev 乐观锁 409 重试、队列与退避重试）
-js/sync.js             同步总入口：按 tinytab.syncMode 路由到 webdav / sync-backend
-sync-server/           自建同步服务端（Express + node-sqlite3-wasm，Node 20+；账号密码登录；admin/ 为 /admin 管理后台静态页面；test/ 为接口测试）
+js/sync.js             同步总入口：按 tinytab.syncMode 路由到 WebDAV（关闭 / webdav）
+js/calendar-info.js    日历增强：农历干支生肖、二十四节气、节日说明、法定假期与调休
 web/index.html         本地离线只读网页版
 tools/selftest.html    开发自测页（不随扩展加载，需通过 http(s) 或扩展页面运行以支持 IndexedDB）
 tools/run-selftest.mjs 无头 Chrome 自测脚本（内置本地静态服务器 + CDP 轮询结果）
-tools/test-sync-backend.mjs 自建服务端到端测试（真实 sync-server + 无头 Chrome，含设置页 UI 登录与改密流程）
-tools/test-admin-ui.mjs     管理后台 UI 端到端测试（无头 Chrome，初始化/建号/改密/踢下线/删除/修改管理员密码）
 ```
 
 数据结构（节选）：
@@ -281,25 +231,13 @@ tools/test-admin-ui.mjs     管理后台 UI 端到端测试（无头 Chrome，�
 
 `panel` 可选：`settings` / `add` / `memo` / `minimal` / `quickfind` / `bookmarks` / `wallpapers` / `store` / `widgets`（全部组件演示）。
 
-回归自测（255 项断言，覆盖 M1 + M2 + M3 + v0.3.1 + v0.4.0 本地壁纸与 WebDAV + v0.4.1 首页视觉与翻译组件 + v0.4.2 iTab 风格布局/设置面板与组件弹窗 + v0.4.3 组件宽高自由拉伸 + v0.4.4 首帧闪白修复 + v0.4.5 组件小尺寸排版/联动/导出/持仓修复 + v0.4.6 翻译组件留白与间距优化）：
+回归自测（273 项断言，覆盖 M1 + M2 + M3 + v0.3.1 + v0.4.0 本地壁纸与 WebDAV + v0.4.1 首页视觉与翻译组件 + v0.4.2 iTab 风格布局/设置面板与组件弹窗 + v0.4.3 组件宽高自由拉伸 + v0.4.4 首帧闪白修复 + v0.4.5 组件小尺寸排版/联动/导出/持仓修复 + v0.4.6 翻译组件留白与间距优化 + 本地备份/WebDAV 每小时同步/日历增强/文件夹展开/底部一言）：
 
 ```powershell
 node "E:\www\chromeProject\tinytab-chrome\tools\run-selftest.mjs"
 ```
 
-脚本会启动本地静态服务器（让 IndexedDB 在 http://127.0.0.1 可用）、拉起无头 Chrome 并轮询真实时间下的自测结果；底部应显示 `RESULT ALL PASS  通过 255 / 失败 0`。加 `--verbose` 可查看全部断言。
-
-自建同步端到端测试（会起临时 SQLite 的真实 `sync-server` + 无头 Chrome，覆盖管理员建号/无自助注册/登录/推送/304/冲突/退出/设置页 UI/修改密码共 48 项）：
-
-```powershell
-node "E:\www\chromeProject\tinytab-chrome\tools\test-sync-backend.mjs"
-```
-
-管理后台 UI 端到端测试（无头 Chrome 走完初始化管理员密码 → 建号 → 改密 → 踢下线 → 删除 → 退出重登 → 修改管理员密码，共 37 项；加 `--screenshot <目录>` 可保存页面截图）：
-
-```powershell
-node "E:\www\chromeProject\tinytab-chrome\tools\test-admin-ui.mjs"
-```
+脚本会启动本地静态服务器（让 IndexedDB 在 http://127.0.0.1 可用）、拉起无头 Chrome 并轮询真实时间下的自测结果；底部应显示 `RESULT ALL PASS  通过 273 / 失败 0`。加 `--verbose` 可查看全部断言。
 
 > 说明：`local-wallpaper.js` 在 `file://` 下会拒绝打开 IndexedDB（部分 Chromium 会挂起 `indexedDB.open`），因此 `file://` 预览不支持上传本地壁纸；扩展页面（`chrome-extension://`）与 http(s) 页面正常。Node 逻辑测试（55 项）与无头 Chrome 自测分别覆盖纯逻辑与界面/模块集成。
 
@@ -309,7 +247,7 @@ node "E:\www\chromeProject\tinytab-chrome\tools\test-admin-ui.mjs"
 - 本地壁纸二进制只存当前浏览器本机 IndexedDB：**不同步到 WebDAV，也不随导出 JSON 跨设备迁移**；远程配置引用了本机不存在的 `local:<id>` 时会退回默认渐变；卸载扩展/清理站点数据会丢失本地壁纸
 - 本地图片上传上限 25MB（自动压缩到最长边 2560px WebP；GIF 保留原文件），本地视频上限 80MB（原文件保存，Chrome 能否解码取决于视频编码）
 - WebDAV 建议使用 HTTPS 与应用专用密码；密码以明文存于本机 `chrome.storage.local`。仅支持标准 GET/PUT/MKCOL；需要服务端允许这几个方法，自签名证书或特殊鉴权可能连接失败；同步冲突按 `updatedAt` 较新覆盖较旧，不做字段级合并
-- 自建服务：账号不开放自助注册，只能由管理员在服务端的管理后台 `/admin` 或 `npm run user:add` 创建；管理后台管理员密码存 `meta` 表（scrypt），会话 Cookie `tt_admin` 7 天，忘记密码用 `npm run admin:reset` 重置；扩展只保存 Bearer token（不存密码），但 token 本身等同登录态，请勿泄露 `tinytab.backend`；服务端 token 不设过期时间（退出登录/修改密码/管理员重置密码即吊销）、未内置 HTTPS，公网部署请自行加 HTTPS 反代；`sync-server` 需要 Node ≥ 20（SQLite 驱动为 `node-sqlite3-wasm` 纯 JS/WASM，免编译）；同样不做字段级合并，冲突按 `updatedAt` 较新覆盖较旧
+- 同步仅支持 WebDAV；旧版本自建服务已移除，历史 `tinytab.backend` 凭证不会再被读取，可在浏览器存储中自行清理
 - 联网内容源当前实测可用：Open-Meteo、必应壁纸、Picsum（Unsplash 图库）、deepin（GitHub raw）、百度热搜、头条热榜、open.er-api、MyMemory、hitokoto、iciba、eastmoney、Cloudflare 测速；微博/知乎/B 站/抖音热搜、Wallhaven（超时）、360 壁纸、Unsplash 官方 API、今日诗词在线接口当前不可用：热搜只保留百度 + 头条，播客榜/今日诗词使用本地内容包，每日英语/每日一言有本地兜底
 - `web/index.html` 为只读浏览器，不提供编辑能力；数据只在内存处理
 - 站点图标依赖浏览器本地缓存：没访问过的站点会显示「首字 + 稳定色」文字图标

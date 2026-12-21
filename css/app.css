@@ -1001,11 +1001,9 @@ textarea.field {
 .backup-item .btn { height: 26px; padding: 0 10px; font-size: 11.5px; flex: 0 0 auto; }
 .sync-last { margin-top: 8px; }
 
-/* 同步方式切换：面板显隐、方式选择行、账号行、修改密码块 */
+/* 同步方式切换：面板显隐、方式选择行 */
 .sync-pane[hidden],
-.sync-hint[hidden],
-.sync-account[hidden],
-.sync-pwd[hidden] { display: none; }
+.sync-hint[hidden] { display: none; }
 
 .sync-mode-row {
   display: flex;
@@ -1013,24 +1011,6 @@ textarea.field {
   gap: 10px;
   flex-wrap: wrap;
   margin-bottom: 12px;
-}
-
-.sync-account {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin-top: 10px;
-  font-size: 12px;
-  color: var(--fg-muted);
-}
-
-.sync-pwd {
-  margin-top: 10px;
-  padding: 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface-1);
 }
 
 .mono { font-family: var(--font-mono); font-size: 11.5px; color: var(--fg-faint); }

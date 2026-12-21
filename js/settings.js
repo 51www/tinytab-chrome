@@ -695,8 +695,7 @@ function buildSync() {
     'syncMode',
     [
       { value: 'off', label: '关闭' },
-      { value: 'webdav', label: 'WebDAV' },
-      { value: 'backend', label: '自建服务' }
+      { value: 'webdav', label: 'WebDAV' }
     ],
     sync.getMode(),
     async (value) => {
@@ -706,15 +705,13 @@ function buildSync() {
       if (value === 'off') toast('已关闭同步');
       else if (value === 'webdav') {
         toast(sync.webdav.getCreds().url ? '已切换到 WebDAV 同步' : '填写 WebDAV 目录地址后点「保存并连接」');
-      } else {
-        toast(sync.backend.isLoggedIn() ? '已切换到自建服务同步' : '填写服务地址、账号密码后点「登录」');
       }
     }
   );
 
   refs.syncHint = el('p', {
     class: 'row-desc sync-hint',
-    text: '同步已关闭。选择 WebDAV 或自建服务后，点击对应面板里的「保存并连接」/「登录」即可开始跨设备同步；两种方式的配置互不影响，可随时切换。'
+    text: '同步已关闭。选择 WebDAV 后，填写目录地址并点击「保存并连接」即可开始跨设备同步。'
   });
 
   /* ----- WebDAV 面板 ----- */
@@ -906,200 +903,9 @@ function buildSync() {
     })
   ]);
 
-  /* ----- 自建服务面板（Node + SQLite，账号密码登录） ----- */
+  refs.syncPanes = { webdav: davPane };
 
-  const be = sync.backend.getCreds();
-
-  const beUrlInput = el('input', {
-    class: 'field',
-    type: 'text',
-    spellcheck: 'false',
-    autocomplete: 'off',
-    placeholder: 'http://localhost:8787 或 https://sync.example.com',
-    value: be.baseUrl || '',
-    dataset: { backend: 'baseUrl' },
-    'aria-label': '自建服务地址'
-  });
-  refs.beBase = beUrlInput;
-
-  const beUserInput = el('input', {
-    class: 'field',
-    type: 'text',
-    spellcheck: 'false',
-    autocomplete: 'username',
-    placeholder: '用户名（2–32 位字母、数字、中文或 _ . -）',
-    value: (be.token && be.user && be.user.username) || '',
-    dataset: { backend: 'username' },
-    'aria-label': '自建服务用户名'
-  });
-  refs.beUser = beUserInput;
-
-  const bePassInput = el('input', {
-    class: 'field',
-    type: 'password',
-    spellcheck: 'false',
-    autocomplete: 'current-password',
-    placeholder: '密码（6–128 位，只在登录时使用，不会保存）',
-    value: '',
-    dataset: { backend: 'password' },
-    'aria-label': '自建服务密码'
-  });
-  refs.bePass = bePassInput;
-
-  refs.beLoginBtn = btn('登录', () => backendAuth(), 'btn-primary');
-  refs.bePwdToggle = btn('修改密码', () => {
-    refs.bePwdBox.hidden = !refs.bePwdBox.hidden;
-    if (!refs.bePwdBox.hidden) refs.beOldPass.focus();
-  }, 'btn-ghost');
-  refs.beAccountText = el('span', { class: 'sync-account-text' });
-  refs.beAccount = el('div', { class: 'sync-account', hidden: true }, [refs.beAccountText, refs.bePwdToggle]);
-
-  // 修改密码（仅登录后显示）：原密码 + 新密码；成功后其它设备被强制下线，本机保持登录
-  refs.beOldPass = el('input', {
-    class: 'field',
-    type: 'password',
-    spellcheck: 'false',
-    autocomplete: 'current-password',
-    placeholder: '原密码',
-    dataset: { backend: 'oldPassword' },
-    'aria-label': '原密码'
-  });
-  refs.beNewPass = el('input', {
-    class: 'field',
-    type: 'password',
-    spellcheck: 'false',
-    autocomplete: 'new-password',
-    placeholder: '新密码（6–128 位）',
-    dataset: { backend: 'newPassword' },
-    'aria-label': '新密码'
-  });
-  refs.bePwdSubmit = btn('确认修改', async () => {
-    const c = sync.backend.getCreds();
-    const oldP = refs.beOldPass.value;
-    const newP = refs.beNewPass.value;
-    if (!oldP) return toast('请填写原密码', 'error', 2400);
-    if (newP.length < 6 || newP.length > 128) return toast('新密码长度需为 6–128 位', 'error', 2800);
-    if (newP === oldP) return toast('新密码不能与原密码相同', 'error', 2800);
-    refs.bePwdSubmit.disabled = true;
-    try {
-      await sync.backend.changePassword(c.baseUrl, c.token, oldP, newP);
-      refs.beOldPass.value = '';
-      refs.beNewPass.value = '';
-      refs.bePwdBox.hidden = true;
-      toast('密码已修改，其它设备需要用新密码重新登录', 'info', 3600);
-    } catch (err) {
-      toast((err && err.message) || '修改密码失败', 'error', 3600);
-    } finally {
-      refs.bePwdSubmit.disabled = false;
-      refreshSync();
-    }
-  }, 'btn-primary');
-  refs.bePwdBox = el('div', { class: 'sync-pwd', hidden: true }, [
-    el('div', { class: 'field-group' }, [el('label', { class: 'field-label', text: '原密码' }), refs.beOldPass]),
-    el('div', { class: 'field-group' }, [el('label', { class: 'field-label', text: '新密码' }), refs.beNewPass]),
-    el('div', { class: 'btn-row' }, [
-      refs.bePwdSubmit,
-      btn('取消', () => {
-        refs.beOldPass.value = '';
-        refs.beNewPass.value = '';
-        refs.bePwdBox.hidden = true;
-      }, 'btn-ghost')
-    ])
-  ]);
-
-  async function backendAuth() {
-    const baseRaw = beUrlInput.value.trim();
-    const username = beUserInput.value.trim();
-    const password = bePassInput.value;
-    if (!baseRaw) return toast('请填写自建服务地址', 'error', 2600);
-    const base = sync.backend.normalizeBaseUrl(baseRaw);
-    if (!base) return toast('服务地址无效，请填写 http(s) 开头的地址', 'error', 3200);
-    if (!username) return toast('请填写用户名', 'error', 2400);
-    if (!password) return toast('请填写密码', 'error', 2400);
-    // 域名权限必须在用户点击事件里申请
-    const allowed = await sync.backend.requestHostAccess(base);
-    if (!allowed) return toast('需要允许访问该服务域名才能同步（可重新点击并选择「允许」）', 'error', 3400);
-
-    refs.beLoginBtn.disabled = true;
-    try {
-      const auth = await sync.backend.login(base, username, password);
-      await sync.backend.applyAuth(base, auth);
-      await sync.setMode('backend');
-      beUrlInput.value = base;
-      bePassInput.value = '';
-      refs.bePwdBox.hidden = true;
-      toast('登录成功，正在同步…');
-      // 绑定/重新登录：先拉远端并以远端为准；远端为空则把本地配置推上去
-      const r = await sync.backend.pull({ force: true });
-      if (r === 'missing') {
-        toast('服务端暂无配置，正在上传本地配置…', 'info', 2000);
-        await sync.backend.push();
-      }
-      const cur = sync.backend.status();
-      if (cur.state === 'error') toast(cur.message, 'error', 3600);
-      else toast(cur.message || '自建服务已连接', 'info', 2200);
-    } catch (err) {
-      toast((err && err.message) || '登录失败', 'error', 3600);
-    } finally {
-      refs.beLoginBtn.disabled = false;
-      refreshSync();
-    }
-  }
-
-  const bePushNow = async () => {
-    if (!sync.backend.isLoggedIn()) return toast('请先登录自建服务', 'error', 2600);
-    toast('开始推送…');
-    await sync.backend.push();
-    refreshSync();
-  };
-  const bePullNow = async () => {
-    if (!sync.backend.isLoggedIn()) return toast('请先登录自建服务', 'error', 2600);
-    toast('开始拉取…');
-    const r = await sync.backend.pull();
-    if (r === 'missing') toast('服务端还没有配置，请点击「立即推送」上传本地配置', 'info', 3000);
-    else if (r === false && sync.backend.status().state === 'error') toast(sync.backend.status().message, 'error', 3400);
-    refreshSync();
-  };
-
-  const bePane = el('div', { class: 'sync-pane', dataset: { pane: 'backend' } }, [
-    el('div', { class: 'field-group' }, [
-      el('label', { class: 'field-label', text: '服务地址' }),
-      beUrlInput
-    ]),
-    el('div', { class: 'field-group' }, [
-      el('label', { class: 'field-label', text: '用户名' }),
-      beUserInput
-    ]),
-    el('div', { class: 'field-group' }, [
-      el('label', { class: 'field-label', text: '密码' }),
-      bePassInput
-    ]),
-    el('div', { class: 'btn-row' }, [
-      refs.beLoginBtn,
-      btn('立即推送', bePushNow),
-      btn('立即拉取', bePullNow),
-      btn('退出登录', async () => {
-        await sync.backend.logout();
-        bePassInput.value = '';
-        beUserInput.value = '';
-        refs.beOldPass.value = '';
-        refs.beNewPass.value = '';
-        refs.bePwdBox.hidden = true;
-        refreshSync();
-        toast('已退出自建服务登录');
-      }, 'btn-ghost btn-danger')
-    ]),
-    refs.beAccount,
-    refs.bePwdBox,
-    el('p', {
-      class: 'row-desc',
-      text: '配合项目里的 sync-server/ 使用（Node + SQLite）：进入 sync-server 目录执行 npm start，默认监听 http://localhost:8787（可复制 .env.example 为 .env 改端口与数据库路径）。账号不开放注册，由你在服务端用 npm run user:add -- 用户名 密码 创建；之后在扩展里填服务地址和账号密码点「登录」即可同步，登录后可点「修改密码」更换自己的密码（其它设备需重新登录）。登录凭证（token）只保存在本机 chrome.storage，不保存密码、不写入导出 JSON。本地变更自动推送（防抖 1.5 秒，失败按 5/15/45 秒退避重试），冲突以 updatedAt 较新的一方为准。公网部署请放在 HTTPS 后面（Nginx / Caddy 反代）。'
-    })
-  ]);
-
-  refs.syncPanes = { webdav: davPane, backend: bePane };
-
-  return section('同步', refs.syncLine, el('div', { class: 'sync-mode-row' }, [refs.syncMode]), refs.syncHint, davPane, bePane);
+  return section('同步', refs.syncLine, el('div', { class: 'sync-mode-row' }, [refs.syncMode]), refs.syncHint, davPane);
 }
 
 /* ---------- 备份与恢复（I8） ---------- */
@@ -1607,7 +1413,6 @@ function refreshSync() {
   }
   if (refs.syncPanes) {
     refs.syncPanes.webdav.hidden = mode !== 'webdav';
-    refs.syncPanes.backend.hidden = mode !== 'backend';
   }
   if (refs.syncHint) refs.syncHint.hidden = mode !== 'off';
 
@@ -1627,24 +1432,6 @@ function refreshSync() {
       ? new Date(lastAt).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
       : '尚未同步';
     refs.davLast.textContent = `上次同步：${lastText} · 每小时定时同步${sync.hourlyEnabled() ? '已开启' : '已关闭'}`;
-  }
-
-  const be = sync.backend.getCreds();
-  if (refs.beBase && document.activeElement !== refs.beBase) refs.beBase.value = be.baseUrl || '';
-  if (refs.beUser && document.activeElement !== refs.beUser) {
-    refs.beUser.value = (be.token && be.user && be.user.username) || '';
-  }
-  if (refs.beAccount) {
-    if (be.token && be.user) {
-      const when = be.lastSyncAt
-        ? `上次同步 ${new Date(be.lastSyncAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}`
-        : '尚未同步';
-      refs.beAccountText.textContent = `当前账号：${be.user.username || '已登录'} · ${when}`;
-      refs.beAccount.hidden = false;
-    } else {
-      refs.beAccount.hidden = true;
-      if (refs.bePwdBox) refs.bePwdBox.hidden = true;
-    }
   }
 }
 
