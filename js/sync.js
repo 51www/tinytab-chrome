@@ -15,7 +15,13 @@ import * as backend from './sync-backend.js';
 
 export const MODES = ['off', 'webdav', 'backend'];
 
+export const HOURLY_MS = 60 * 60 * 1000;
+const HOURLY_KEY = 'tinytab.sync.lastHourly';
+
 let mode = 'off';
+let hourlyTimer = 0;
+let hourlyRunning = false;
+let hourlyListenersBound = false;
 
 export function getMode() {
   return mode;
@@ -59,13 +65,17 @@ export async function loadMode() {
 export async function setMode(next) {
   if (!MODES.includes(next)) next = 'off';
   mode = next;
-  if (mode !== 'webdav') webdav.stop();
+  if (mode !== 'webdav') {
+    webdav.stop();
+    stopHourlyTimer();
+  }
   if (mode !== 'backend') backend.stop();
   try {
     await storage.set(store.SYNC_MODE_KEY, mode);
   } catch {
     /* ignore */
   }
+  if (mode === 'webdav' && webdav.getCreds().url) startHourlyTimer();
   return mode;
 }
 
@@ -96,9 +106,82 @@ export function push() {
   return provider().push();
 }
 
-export function autoStart() {
+export async function autoStart() {
   if (!isConfigured()) return Promise.resolve();
-  return provider().autoStart();
+  const result = await provider().autoStart();
+  if (mode === 'webdav') {
+    markHourlyDone();
+    startHourlyTimer();
+  }
+  return result;
+}
+
+/* ---------- WebDAV 每小时定时同步 ---------- */
+
+function markHourlyDone(at = Date.now()) {
+  try {
+    localStorage.setItem(HOURLY_KEY, String(at));
+  } catch {
+    /* ignore */
+  }
+}
+
+export function lastHourlyTime() {
+  try {
+    return Number(localStorage.getItem(HOURLY_KEY) || 0);
+  } catch {
+    return 0;
+  }
+}
+
+export function hourlyEnabled() {
+  const cfg = store.get();
+  return !!(cfg && cfg.settings && cfg.settings.syncHourly !== false);
+}
+
+/** 定时同步一次：先拉后推；跨标签页用 localStorage 记录上次时间，避免每次开新标签都请求 */
+export async function syncNow() {
+  if (mode !== 'webdav' || !isConfigured()) return { skipped: 'off' };
+  const result = await webdav.syncNow({ silent: true });
+  return { action: result };
+}
+
+export async function hourlyTick(force = false) {
+  if (mode !== 'webdav' || !isConfigured() || !hourlyEnabled()) return { skipped: 'off' };
+  if (hourlyRunning) return { skipped: 'busy' };
+  const last = lastHourlyTime();
+  if (!force && Date.now() - last < HOURLY_MS) return { skipped: 'not-due' };
+  hourlyRunning = true;
+  try {
+    return await syncNow();
+  } catch (err) {
+    return { error: err && err.message ? err.message : String(err) };
+  } finally {
+    hourlyRunning = false;
+    markHourlyDone();
+  }
+}
+
+export function startHourlyTimer() {
+  if (hourlyTimer || typeof window === 'undefined') return;
+  if (mode !== 'webdav' || !isConfigured()) return;
+  // 后台标签页定时器会被节流，每分钟检查一次是否已满一小时
+  hourlyTimer = setInterval(() => {
+    hourlyTick();
+  }, 60 * 1000);
+  if (!hourlyListenersBound) {
+    hourlyListenersBound = true;
+    window.addEventListener('online', () => hourlyTick());
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) hourlyTick();
+    });
+  }
+}
+
+export function stopHourlyTimer() {
+  if (!hourlyTimer) return;
+  clearInterval(hourlyTimer);
+  hourlyTimer = 0;
 }
 
 export { webdav, backend };

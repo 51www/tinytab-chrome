@@ -26,6 +26,7 @@ import {
   holidayOn
 } from './widget-lib.js';
 import { NET_WIDGETS } from './widget-registry-net.js';
+import { calendarDayInfo, monthMarks, holidayPlans } from './calendar-info.js';
 import * as wallpaper from './wallpaper.js';
 
 /* ---------- 小工具 ---------- */
@@ -88,33 +89,41 @@ const calendar = {
   name: '日历',
   icon: '📅',
   cat: '时间',
-  desc: '月历、ISO 周数、农历与节假日标记（E2）',
+  desc: '月历、ISO 周数、农历与节假日标记；弹窗查看节气、节日与放假安排（E2）',
   w: 2,
   configurable: false,
   clearable: false,
   mount(body, api) {
+    const inModal = !!(api.tile && api.tile.classList && api.tile.classList.contains('widget-modal'));
     let view = new Date();
     view = new Date(view.getFullYear(), view.getMonth(), 1);
+    let selected = new Date();
 
     const render = () => {
       body.textContent = '';
       const y = view.getFullYear();
       const m = view.getMonth();
       const today = new Date();
-      const info = dayInfo(today);
+      const todayInfo = calendarDayInfo(today);
+      const marks = monthMarks(y, m);
+
       const head = el('div', { class: 'cal-head' }, [
         btn('‹', 'w-btn w-btn-xs cal-nav', () => {
           view = new Date(y, m - 1, 1);
+          selected = new Date(view);
           render();
         }),
         el('span', { class: 'cal-title', text: `${y} 年 ${m + 1} 月 · 第 ${isoWeek(view)} 周` }),
         btn('›', 'w-btn w-btn-xs cal-nav', () => {
           view = new Date(y, m + 1, 1);
+          selected = new Date(view);
           render();
         })
       ]);
-      const grid = el('div', { class: 'cal-grid' });
-      for (const w of ['一', '二', '三', '四', '五', '六', '日']) grid.append(el('span', { class: 'cal-wd', text: w }));
+
+      const gridBox = el('div', { class: 'cal-grid' });
+      if (inModal) gridBox.classList.add('cal-grid-large');
+      for (const w of ['一', '二', '三', '四', '五', '六', '日']) gridBox.append(el('span', { class: 'cal-wd', text: w }));
       const first = new Date(y, m, 1);
       const startOffset = (first.getDay() + 6) % 7; // 周一为一周开始
       const daysInMonth = new Date(y, m + 1, 0).getDate();
@@ -132,18 +141,110 @@ const calendar = {
         } else {
           date = new Date(y, m, dayNum);
         }
-        const info = dayInfo(date);
+        const info = calendarDayInfo(date);
+        const mark = !muted ? marks.get(date.getDate()) : null;
         const isToday = date.toDateString() === today.toDateString();
+        const isSelected = inModal && date.toDateString() === selected.toDateString();
+        const classes = ['cal-day'];
+        if (muted) classes.push('is-muted');
+        if (isToday) classes.push('is-today');
+        if (isSelected) classes.push('is-selected');
+        if (info.holiday && info.holiday.on === 'rest') classes.push('is-rest');
+        if (info.holiday && info.holiday.on === 'work') classes.push('is-work');
+        if (inModal) classes.push('cal-day-interactive');
+        const titleParts = [
+          `${date.getMonth() + 1}月${date.getDate()}日`,
+          info.lunar ? `农历${info.lunar.text}` : '',
+          info.lunar ? info.lunar.yearName + '年（' + info.lunar.zodiac + '）' : '',
+          info.term || '',
+          ...info.festivals.map((f) => f.name),
+          info.holiday ? (info.holiday.on === 'rest' ? info.holiday.plan.name + '假期' : info.holiday.plan.name + '调休上班') : ''
+        ].filter(Boolean);
         const cell = el('span', {
-          class: 'cal-day' + (muted ? ' is-muted' : '') + (isToday ? ' is-today' : '') + (info.holiday ? ' is-rest' : '') + (info.workday ? ' is-work' : ''),
-          text: String(date.getDate()),
-          title: `${date.getMonth() + 1}月${date.getDate()}日 ${info.lunar ? '农历' + info.lunar.text : ''}${info.festival ? ' · ' + info.festival : ''}`
-        });
-        if (info.holiday || info.festival) cell.append(el('i', { class: 'cal-dot' }));
-        grid.append(cell);
+          class: classes.join(' '),
+          title: titleParts.join(' · ')
+        }, [el('span', { class: 'cal-num', text: String(date.getDate()) })]);
+        if (mark && mark.sub) {
+          if (inModal) cell.append(el('span', { class: `cal-sub is-${mark.tone}`, text: mark.sub }));
+          else if (info.holiday || info.festivals.length) cell.append(el('i', { class: 'cal-dot' }));
+        } else if (!inModal && (info.holiday || info.festivals.length)) {
+          cell.append(el('i', { class: 'cal-dot' }));
+        }
+        if (inModal) {
+          cell.tabIndex = 0;
+          cell.setAttribute('role', 'button');
+          const pick = () => {
+            selected = date;
+            render();
+          };
+          cell.addEventListener('click', pick);
+          cell.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              pick();
+            }
+          });
+        }
+        gridBox.append(cell);
       }
-      const lunarLine = `农历${info.lunar ? info.lunar.monthName + info.lunar.dayName : ''}${info.festival ? ' · ' + info.festival : ''}${info.holiday ? ' · ' + info.holiday + '假期' : ''}`;
-      body.append(head, grid, el('div', { class: 'w-hint cal-foot', text: lunarLine }));
+
+      const lunarLine = `农历${todayInfo.lunar ? todayInfo.lunar.monthName + todayInfo.lunar.dayName : ''}${todayInfo.term ? ' · ' + todayInfo.term : ''}${todayInfo.festivals.length ? ' · ' + todayInfo.festivals[0].name : ''}${todayInfo.holiday && todayInfo.holiday.on === 'rest' ? ' · ' + todayInfo.holiday.plan.name + '假期' : ''}`;
+
+      if (!inModal) {
+        body.append(head, gridBox, el('div', { class: 'w-hint cal-foot', text: lunarLine }));
+        return;
+      }
+
+      const info = calendarDayInfo(selected);
+      const detail = el('div', { class: 'cal-detail' });
+      detail.append(
+        el('div', { class: 'cal-detail-date', text: `${info.month} 月 ${info.day} 日 · ${info.weekday}` }),
+        el('div', { class: 'cal-detail-lunar', text: info.lunar ? `农历 ${info.lunar.full}` : '农历信息不可用' }),
+        el('div', { class: 'cal-detail-sub', text: `今年第 ${info.dayOfYear} 天 · 第 ${isoWeek(info.date)} 周` })
+      );
+      const festBox = el('div', { class: 'cal-fest-list' });
+      if (!info.festivals.length) {
+        festBox.append(el('div', { class: 'cal-fest-empty', text: '今天没有特别节日或节气' }));
+      } else {
+        for (const f of info.festivals) {
+          festBox.append(
+            el('div', { class: `cal-fest-item is-${f.kind}` }, [
+              el('div', { class: 'cal-fest-name', text: f.name + (f.kind === 'work' ? '' : '') }),
+              f.desc ? el('div', { class: 'cal-fest-desc', text: f.desc }) : null
+            ])
+          );
+        }
+      }
+      detail.append(festBox);
+
+      const next = nextHoliday(new Date());
+      if (next) {
+        const nextText = next.state === 'ongoing'
+          ? `正在放假：${next.name}（${next.start} 至 ${next.end}）`
+          : `下一个假期：${next.name} · 还有 ${next.days} 天（${next.start} 至 ${next.end}，共 ${next.days} 天）`;
+        detail.append(el('div', { class: 'cal-next-holiday', text: nextText }));
+      }
+
+      const yearPlans = holidayPlans(y);
+      const planBox = el('div', { class: 'cal-plan-list' });
+      planBox.append(el('div', { class: 'cal-plan-title', text: `${y} 年放假安排` }));
+      if (!yearPlans.length) {
+        planBox.append(el('div', { class: 'cal-fest-empty', text: '这一年暂无已公布的放假安排' }));
+      } else {
+        for (const p of yearPlans) {
+          const work = p.workDates.length ? ` · 调休上班 ${p.workDates.map((d) => `${d.getMonth() + 1}/${d.getDate()}`).join('、')}` : '';
+          planBox.append(
+            el('div', { class: 'cal-plan-item' }, [
+              el('span', { class: 'cal-plan-name', text: p.name + (p.est ? '（估算）' : '') }),
+              el('span', { class: 'cal-plan-range', text: `${p.from.slice(5)} ~ ${p.to.slice(5)} · ${p.days} 天${work}` })
+            ])
+          );
+        }
+      }
+      detail.append(planBox);
+
+      const layout = el('div', { class: 'cal-expanded' }, [gridBox, detail]);
+      body.append(head, layout);
     };
     render();
   }

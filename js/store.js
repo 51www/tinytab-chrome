@@ -30,6 +30,9 @@ export const BACKEND_KEY = 'tinytab.backend';
 export const SYNC_MODE_KEY = 'tinytab.syncMode';
 export const HISTORY_KEY = 'tinytab.history';
 export const DUE_KEY = 'tinytab.wallpaperDue';
+export const BACKUPS_KEY = 'tinytab.backups';
+export const MAX_BACKUPS = 5;
+const BACKUP_GAP = 10 * 60 * 1000;
 export const DEFAULT_GROUP_ID = 'g-common';
 export const SCHEMA_VERSION = 1;
 export const MAX_COLUMNS = 12;
@@ -217,8 +220,10 @@ export function defaultSettings() {
     labelLines: 1,
     labelSize: 'md',
     iconScale: 'md',
+    footerQuote: false,
     sidebar: { show: true, autoHide: false, tint: true }, // B13 / B14 / B20
     experimental: { folders: true }, // I9 / B16
+    syncHourly: true,
     customEngines: [],
     customCss: '',
     wallpaper: JSON.parse(JSON.stringify(DEFAULT_WALLPAPER))
@@ -388,6 +393,8 @@ export function migrate(raw) {
   if (!CLOCK_FONTS.includes(settings.clockFont)) settings.clockFont = 'sans';
   if (!TRANSLATE_SOURCES.includes(settings.translateSource)) settings.translateSource = 'mymemory';
   settings.quickTranslate = settings.quickTranslate !== false;
+  settings.footerQuote = settings.footerQuote === true;
+  settings.syncHourly = settings.syncHourly !== false;
   if (!Array.isArray(settings.customEngines)) settings.customEngines = [];
   settings.customEngines = settings.customEngines
     .filter((e) => e && typeof e === 'object' && e.id && e.name && typeof e.url === 'string' && e.url.includes('%s'))
@@ -444,6 +451,120 @@ export function migrate(raw) {
   return cfg;
 }
 
+/* ---------- 本地历史备份（最多保留最近 5 份，用于误删/误覆盖回滚） ---------- */
+
+let lastBackupAt = 0;
+let backupTimer = 0;
+let backupBusy = false;
+let suppressAutoBackup = false;
+
+function backupSig(cfg) {
+  try {
+    const copy = { ...(cfg || {}) };
+    delete copy.updatedAt;
+    delete copy.exportedAt;
+    const str = JSON.stringify(copy);
+    let hash = 5381;
+    for (let i = 0; i < str.length; i += 1) hash = ((hash << 5) + hash + str.charCodeAt(i)) | 0;
+    return `${str.length}:${hash}`;
+  } catch {
+    return '';
+  }
+}
+
+function snapshotConfig(cfg) {
+  try {
+    return JSON.parse(JSON.stringify(cfg));
+  } catch {
+    return null;
+  }
+}
+
+export async function listBackups() {
+  let raw;
+  try {
+    raw = await storage.get(BACKUPS_KEY);
+  } catch {
+    raw = null;
+  }
+  const arr = Array.isArray(raw) ? raw : [];
+  return arr
+    .filter((b) => b && typeof b === 'object' && b.config && Number.isFinite(Number(b.at)))
+    .map((b) => ({ ...b, at: Number(b.at) }))
+    .sort((a, b) => b.at - a.at);
+}
+
+async function writeBackups(list) {
+  await storage.set(BACKUPS_KEY, list.slice(0, MAX_BACKUPS));
+}
+
+export async function createBackup(label = '手动备份') {
+  const cfg = state;
+  if (!cfg) return null;
+  const config = snapshotConfig(cfg);
+  if (!config) return null;
+  const list = await listBackups();
+  const at = Math.max(Date.now(), (list[0] && list[0].at ? list[0].at : 0) + 1);
+  const entry = {
+    at,
+    label: String(label || '备份').slice(0, 24),
+    size: JSON.stringify(config).length,
+    summary: `${(config.links || []).length} 个图标 · ${(config.widgets || []).length} 个组件`,
+    sig: backupSig(config),
+    config
+  };
+  await writeBackups([entry, ...list]);
+  return entry;
+}
+
+async function maybeAutoBackup() {
+  if (suppressAutoBackup || backupBusy || !state) return;
+  const now = Date.now();
+  if (lastBackupAt && now - lastBackupAt < BACKUP_GAP) return;
+  const sig = backupSig(state);
+  if (!sig) return;
+  backupBusy = true;
+  try {
+    const list = await listBackups();
+    if (list[0] && list[0].sig === sig) {
+      lastBackupAt = now;
+      return;
+    }
+    const entry = await createBackup('自动备份');
+    if (entry) lastBackupAt = entry.at;
+  } catch {
+    /* 备份失败不影响正常使用 */
+  } finally {
+    backupBusy = false;
+  }
+}
+
+function scheduleAutoBackup() {
+  if (suppressAutoBackup) return;
+  clearTimeout(backupTimer);
+  backupTimer = setTimeout(() => {
+    backupTimer = 0;
+    maybeAutoBackup();
+  }, 1200);
+}
+
+export async function restoreBackup(at) {
+  const target = Number(at);
+  const list = await listBackups();
+  const entry = list.find((b) => b.at === target);
+  if (!entry) return { ok: false, error: '备份不存在或已被覆盖' };
+  clearTimeout(backupTimer);
+  backupTimer = 0;
+  suppressAutoBackup = true;
+  try {
+    replace(entry.config, 'restore', { touch: true });
+    await flushSave();
+  } finally {
+    suppressAutoBackup = false;
+  }
+  return { ok: true, backup: entry };
+}
+
 /* ---------- 生命周期 ---------- */
 
 export async function load() {
@@ -451,6 +572,7 @@ export async function load() {
   state = migrate(raw);
   if (!raw) await storage.set(CONFIG_KEY, state); // 首装落盘
   mirrorPaint();
+  maybeAutoBackup();
   return state;
 }
 
@@ -493,6 +615,7 @@ export function update(reason, mutator) {
   mirrorPaint();
   notify(reason);
   scheduleSave();
+  scheduleAutoBackup();
 }
 
 /** 整体替换（远端拉取 / JSON 导入） */
@@ -502,6 +625,7 @@ export function replace(cfg, reason = 'remote', { touch = false } = {}) {
   mirrorPaint();
   notify(reason);
   scheduleSave();
+  if (reason !== 'remote') scheduleAutoBackup();
   return state;
 }
 
@@ -925,6 +1049,42 @@ export function unfoldChild(folderId, childId, targetGroupId) {
     });
     if (s.settings.layout === 'free') packGroup(s, gid);
   });
+}
+
+/** 展开文件夹（B18）：保留文件夹位置，把子项释放为同级独立图标 */
+export function expandFolder(folderId) {
+  const folder = state.links.find((l) => l.id === folderId && l.kind === 'folder');
+  if (!folder) return 0;
+  const children = Array.isArray(folder.children) ? folder.children : [];
+  if (!children.length) return 0;
+  update('folder-expand', (s) => {
+    const f = s.links.find((l) => l.id === folderId && l.kind === 'folder');
+    if (!f) return false;
+    const kids = Array.isArray(f.children) ? f.children.slice() : [];
+    if (!kids.length) return false;
+    const gid = f.groupId;
+    const items = [
+      ...s.links.filter((l) => l.groupId === gid),
+      ...s.widgets.filter((w) => w.groupId === gid)
+    ].sort((a, b) => (a.order || 0) - (b.order || 0));
+    const idx = items.findIndex((x) => x.id === folderId);
+    const expanded = kids.map((child) => ({
+      id: uid(),
+      groupId: gid,
+      title: child.title,
+      url: child.url,
+      icon: normalizeIcon(child.icon),
+      order: 0,
+      pos: null
+    }));
+    items.splice(idx < 0 ? items.length : idx, 1, ...expanded);
+    items.forEach((it, i) => {
+      it.order = (i + 1) * 10;
+    });
+    s.links = s.links.filter((l) => l.id !== folderId).concat(expanded);
+    if (s.settings.layout === 'free') packGroup(s, gid);
+  });
+  return children.length;
 }
 
 /** 彻底删除文件夹内的某一项 */

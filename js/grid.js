@@ -350,6 +350,15 @@ function folderMenu(event, folder) {
         })
     },
     {
+      label: `展开文件夹（${count}）`,
+      disabled: count === 0,
+      onSelect: () => {
+        closeFolderPop();
+        const n = store.expandFolder(folder.id);
+        toast(n ? `已展开 ${n} 个图标` : '文件夹为空');
+      }
+    },
+    {
       label: '释放全部到桌面',
       disabled: count === 0,
       onSelect: () => {

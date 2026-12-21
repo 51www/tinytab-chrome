@@ -671,11 +671,13 @@ function buildBehavior(cfg) {
   );
 
   refs.minimal = toggle('minimal', !!cfg.settings.minimal, (v) => store.toggleMinimal(v), '极简模式');
+  refs.footerQuote = toggle('footerQuote', !!cfg.settings.footerQuote, (v) => store.setSetting('footerQuote', v), '底部一言');
 
   return section(
     '行为',
     row('链接打开方式', refs.openSeg, '适用于桌面图标、文件夹内链接、快速查找、热搜与翻译网页链接；Ctrl / ⌘ + 单击或中键始终在新标签页打开'),
-    row('极简模式', refs.minimal, '只留时钟与搜索框，按 Esc 退出')
+    row('极简模式', refs.minimal, '只留时钟与搜索框，按 Esc 退出'),
+    row('底部一言', refs.footerQuote, '在页面底部显示一句按日期轮换的短句；不联网')
   );
 }
 
@@ -766,6 +768,19 @@ function buildSync() {
     'aria-label': 'WebDAV 密码'
   });
   refs.davPass = passInput;
+
+  const cfgNow = store.get();
+  const hourlyToggle = toggle(
+    'syncHourly',
+    !cfgNow || !cfgNow.settings || cfgNow.settings.syncHourly !== false,
+    (v) => {
+      store.setSetting('syncHourly', v);
+      toast(v ? '已开启每小时定时同步' : '已关闭每小时定时同步');
+      if (v && sync.getMode() === 'webdav' && sync.isConfigured()) sync.hourlyTick(true);
+    },
+    '每小时定时同步'
+  );
+  refs.davLast = el('p', { class: 'row-desc sync-last', text: '' });
 
   const collect = () => ({
     url: urlInput.value.trim(),
@@ -877,6 +892,14 @@ function buildSync() {
         toast('已断开 WebDAV');
       }, 'btn-ghost btn-danger')
     ]),
+    el('div', { class: 'row' }, [
+      el('div', {}, [
+        el('div', { class: 'row-label', text: '每小时定时同步' }),
+        el('p', { class: 'row-desc', text: '每小时先检查远端（远端更新才覆盖本机），再把本地较新的改动推上去；跨标签页共用上次同步时间' })
+      ]),
+      hourlyToggle
+    ]),
+    refs.davLast,
     el('p', {
       class: 'row-desc',
       text: '适用于坚果云、Nextcloud、群晖、Alist 等支持 WebDAV 的服务。首次「保存并连接」会申请访问该域名的权限；建议使用 HTTPS 与应用专用密码（凭证明文保存在本机 chrome.storage，不写入导出 JSON，也不会上传到远程文件）。添加、编辑、排序等本地变更会自动推送（防抖 1.5 秒，失败按 5/15/45 秒退避重试）；下拉/远端更新以 updatedAt 较新的一方为准。本地壁纸二进制不参与同步。'
@@ -1092,6 +1115,7 @@ function buildData() {
     const file = await pickFile();
     if (!file) return;
     const text = await file.text();
+    await store.createBackup('导入前自动备份');
     const result = store.importJSON(text);
     if (!result.ok) {
       toast(result.error, 'error', 3000);
@@ -1101,14 +1125,71 @@ function buildData() {
     refresh();
   };
 
-  return section(
+  const listWrap = el('div', { class: 'backup-list' });
+
+  const refreshBackups = async () => {
+    const list = await store.listBackups();
+    listWrap.textContent = '';
+    if (!list.length) {
+      listWrap.append(el('div', { class: 'backup-empty', text: '暂无历史备份；修改配置后会自动保存，也可以先手动备份一份。' }));
+      return;
+    }
+    for (const b of list) {
+      const when = new Date(b.at).toLocaleString('zh-CN', {
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit'
+      });
+      const item = el('div', { class: 'backup-item', dataset: { at: String(b.at) } }, [
+        el('div', { class: 'backup-meta' }, [
+          el('span', { class: 'backup-time', text: when }),
+          el('span', { class: 'backup-tag', text: b.label || '备份' }),
+          el('span', { class: 'backup-summary', text: b.summary || '' })
+        ]),
+        btn(
+          '恢复',
+          async () => {
+            const result = await store.restoreBackup(b.at);
+            if (!result.ok) {
+              toast(result.error || '恢复失败', 'error', 2800);
+              return;
+            }
+            toast('已恢复所选备份');
+          },
+          'btn-ghost'
+        )
+      ]);
+      listWrap.append(item);
+    }
+  };
+
+  const backupNow = async () => {
+    const entry = await store.createBackup('手动备份');
+    if (!entry) {
+      toast('备份失败', 'error', 2400);
+      return;
+    }
+    toast('已备份当前配置');
+    refreshBackups();
+  };
+
+  const node = section(
     '备份与恢复',
     el('div', { class: 'btn-row', style: 'margin-top:0' }, [
       btn('导出 JSON', exportJson, 'btn-primary'),
-      btn('导入 JSON', importJson)
+      btn('导入 JSON', importJson),
+      btn('立即备份', backupNow)
     ]),
-    el('p', { class: 'row-desc', text: '导出内容包含全部分组、图标、组件与外观设置，不含任何凭证；导入会整体替换当前配置。' })
+    el('p', { class: 'row-desc', text: '导出内容包含全部分组、图标、组件与外观设置，不含任何凭证；导入前会自动保存一份历史备份，导入会整体替换当前配置。' }),
+    el('div', { class: 'backup-head' }, [
+      el('div', { class: 'row-label', text: '历史备份' }),
+      el('span', { class: 'row-desc', text: '最多保留 5 份 · 仅保存在本机' })
+    ]),
+    listWrap
   );
+  refreshBackups();
+  return node;
 }
 
 /* ---------- 壁纸（I5 / F2 / G11–G16） ---------- */
@@ -1492,6 +1573,7 @@ export function refresh() {
   if (refs.showSuggest) refs.showSuggest.setAttribute('aria-checked', String(!!s.showSuggest));
   if (refs.groupLoop) refs.groupLoop.setAttribute('aria-checked', String(s.groupLoop !== false));
   if (refs.minimal) refs.minimal.setAttribute('aria-checked', String(!!s.minimal));
+  if (refs.footerQuote) refs.footerQuote.setAttribute('aria-checked', String(!!s.footerQuote));
   if (refs.engine) {
     // 选项可能因自定义引擎增删变化，按需重建
     const list = allEngines(s.customEngines || []);
@@ -1529,11 +1611,23 @@ function refreshSync() {
   }
   if (refs.syncHint) refs.syncHint.hidden = mode !== 'off';
 
+  const hourlyBtn = refs.syncPanes && refs.syncPanes.webdav
+    ? refs.syncPanes.webdav.querySelector('[data-toggle="syncHourly"]')
+    : null;
+  if (hourlyBtn) hourlyBtn.setAttribute('aria-checked', String(sync.hourlyEnabled()));
+
   const creds = sync.webdav.getCreds();
   if (refs.davUrl && document.activeElement !== refs.davUrl) refs.davUrl.value = creds.url || '';
   if (refs.davPath && document.activeElement !== refs.davPath) refs.davPath.value = creds.path || 'tinytab/tinytab.json';
   if (refs.davUser && document.activeElement !== refs.davUser) refs.davUser.value = creds.username || '';
   if (refs.davPass && document.activeElement !== refs.davPass) refs.davPass.value = creds.password || '';
+  if (refs.davLast) {
+    const lastAt = Number(creds.lastSyncAt) || 0;
+    const lastText = lastAt
+      ? new Date(lastAt).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+      : '尚未同步';
+    refs.davLast.textContent = `上次同步：${lastText} · 每小时定时同步${sync.hourlyEnabled() ? '已开启' : '已关闭'}`;
+  }
 
   const be = sync.backend.getCreds();
   if (refs.beBase && document.activeElement !== refs.beBase) refs.beBase.value = be.baseUrl || '';

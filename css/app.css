@@ -492,6 +492,31 @@ body.hide-clock .clock { display: none; }
   min-height: 14px;
 }
 
+/* ---------- 底部一言 ---------- */
+.footer-quote {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 16px;
+  z-index: 4;
+  margin: 0;
+  padding: 0 24px;
+  text-align: center;
+  font-family: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Georgia, "Songti SC", "STSong", "Noto Serif CJK SC", serif;
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 1.5;
+  letter-spacing: 0.04em;
+  color: var(--fg-muted);
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.38);
+  pointer-events: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.footer-quote[hidden] { display: none; }
+body.minimal .footer-quote { display: none; }
+
 /* ---------- 极简模式 ---------- */
 body.minimal .topbar,
 body.minimal .groups,
@@ -940,6 +965,41 @@ textarea.field {
 .sync-line[data-state="ok"] .dot { background: var(--accent); }
 .sync-line[data-state="error"] .dot { background: var(--danger); }
 .sync-line[data-state="syncing"] .dot { background: #60a5fa; }
+
+/* 本地历史备份 */
+.backup-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 16px 0 8px;
+}
+.backup-head .row-desc { margin: 0; }
+.backup-list { display: flex; flex-direction: column; gap: 6px; }
+.backup-empty {
+  padding: 10px 12px;
+  border: 1px dashed var(--border);
+  border-radius: 10px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--fg-faint);
+}
+.backup-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 8px 7px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-1);
+}
+.backup-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; min-width: 0; }
+.backup-time { font-size: 12px; font-weight: 600; color: var(--fg); font-variant-numeric: tabular-nums; }
+.backup-tag { font-size: 10.5px; color: var(--accent); }
+.backup-summary { font-size: 11px; color: var(--fg-muted); }
+.backup-item .btn { height: 26px; padding: 0 10px; font-size: 11.5px; flex: 0 0 auto; }
+.sync-last { margin-top: 8px; }
 
 /* 同步方式切换：面板显隐、方式选择行、账号行、修改密码块 */
 .sync-pane[hidden],
@@ -2096,6 +2156,47 @@ html[data-theme="light"] .folder-pop {
 .cal-day.is-today.is-rest, .cal-day.is-today.is-work { color: #fff; }
 .cal-dot { position: absolute; left: 50%; bottom: 1px; width: 3px; height: 3px; margin-left: -1.5px; border-radius: 50%; background: currentColor; }
 .cal-foot { text-align: center; flex: 0 0 auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* 日历弹窗增强：月历 + 日期详情 + 全年放假安排 */
+.cal-expanded {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(220px, 0.85fr);
+  gap: 18px;
+}
+.cal-grid-large { grid-auto-rows: minmax(30px, 1fr); gap: 2px; font-size: 12px; }
+.cal-grid-large .cal-wd { font-size: 10.5px; padding-bottom: 2px; }
+.cal-day-interactive { cursor: pointer; gap: 1px; align-content: center; }
+.cal-day-interactive:hover { background: var(--surface-1); }
+.cal-day-interactive .cal-num { line-height: 1.1; }
+.cal-day.is-selected { box-shadow: inset 0 0 0 1.5px var(--accent-ring); }
+.cal-sub { font-size: 9px; line-height: 1.1; font-weight: 500; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cal-sub.is-rest { color: #f87171; }
+.cal-sub.is-work { color: #fbbf24; }
+.cal-sub.is-term { color: var(--accent); }
+.cal-sub.is-fest { color: var(--fg-muted); }
+.cal-sub.is-lunar { color: var(--fg-faint); }
+.cal-detail { min-width: 0; min-height: 0; overflow-y: auto; padding-right: 4px; display: flex; flex-direction: column; gap: 8px; }
+.cal-detail-date { font-size: 15px; font-weight: 700; color: var(--fg); }
+.cal-detail-lunar { font-size: 12px; color: var(--fg-muted); line-height: 1.5; }
+.cal-detail-sub { font-size: 11px; color: var(--fg-faint); }
+.cal-fest-list { display: flex; flex-direction: column; gap: 6px; }
+.cal-fest-item { padding: 7px 9px; border-radius: 8px; background: var(--surface-1); border-left: 2px solid var(--accent); }
+.cal-fest-item.is-work { border-left-color: #fbbf24; }
+.cal-fest-item.is-term { border-left-color: var(--accent); }
+.cal-fest-name { font-size: 12px; font-weight: 600; color: var(--fg); }
+.cal-fest-desc { margin-top: 2px; font-size: 11px; line-height: 1.5; color: var(--fg-muted); }
+.cal-fest-empty { font-size: 11px; color: var(--fg-faint); }
+.cal-next-holiday { padding: 8px 9px; border-radius: 8px; background: var(--accent-soft); color: var(--fg); font-size: 11.5px; line-height: 1.5; }
+.cal-plan-title { font-size: 11.5px; font-weight: 600; color: var(--fg-muted); margin-bottom: 4px; }
+.cal-plan-list { display: flex; flex-direction: column; gap: 3px; }
+.cal-plan-item { display: flex; gap: 8px; align-items: baseline; font-size: 11px; line-height: 1.45; }
+.cal-plan-name { flex: 0 0 auto; font-weight: 600; color: var(--fg); }
+.cal-plan-range { min-width: 0; color: var(--fg-muted); }
+@media (max-width: 760px) {
+  .cal-expanded { grid-template-columns: minmax(0, 1fr); }
+}
 
 /* 世界时钟 */
 .w-clock-list { display: flex; flex-direction: column; gap: 3px; }

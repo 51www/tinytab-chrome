@@ -774,8 +774,8 @@ async function run() {
   const delFolderItem = [...d.querySelectorAll('#menu .menu-item')].find((b) => b.textContent.includes('删除文件夹'));
   must(!!delFolderItem, '文件夹右键菜单含删除');
   must(
-    folderMenuItems.length === 3 && !folderMenuItems.some((t) => t.includes('打开文件夹') || t.includes('更换文件夹图标')),
-    '文件夹右键精简为 重命名 / 释放全部 / 删除'
+    folderMenuItems.length === 4 && folderMenuItems.some((t) => t.includes('展开文件夹')) && !folderMenuItems.some((t) => t.includes('打开文件夹') || t.includes('更换文件夹图标')),
+    '文件夹右键菜单为 重命名 / 展开文件夹 / 释放全部 / 删除'
   );
   if (delFolderItem) delFolderItem.click();
   await sleep(240);
@@ -1239,6 +1239,63 @@ async function run() {
   await sleep(350);
   const persisted = JSON.parse(w.localStorage.getItem('tinytab.config'));
   must(persisted.settings && persisted.settings.layout === 'flow' && persisted.links.some((l) => l.title === '定制图标' && l.icon.type === 'text'), '配置与图标定制结果已写入本地存储');
+
+  // 22. v0.6 移植功能：底部一言 / 文件夹展开 / 历史备份 / 日历增强 / 每小时同步
+  const syncMod = await mod('sync.js');
+  must(syncMod.HOURLY_MS === 3600000 && typeof syncMod.hourlyTick === 'function' && typeof syncMod.startHourlyTimer === 'function', 'WebDAV 每小时定时同步模块已加载');
+  must(typeof syncMod.hourlyEnabled === 'function' && syncMod.hourlyEnabled() === true, '每小时定时同步默认开启');
+
+  storeMod.setSetting('footerQuote', true);
+  await sleep(260);
+  const fq = d.getElementById('footer-quote');
+  must(!!fq && !fq.hidden && fq.textContent.includes('「') && fq.textContent.length > 8, '底部一言开关打开后显示按日短句');
+  storeMod.setSetting('footerQuote', false);
+  await sleep(220);
+  must(!!fq && fq.hidden, '底部一言关闭后隐藏');
+
+  const expFolder = storeMod.addFolder('待展开', S().activeGroupId);
+  const expL1 = storeMod.addLink({ title: '展开测试A', url: 'https://example.com/a' });
+  const expL2 = storeMod.addLink({ title: '展开测试B', url: 'https://example.com/b' });
+  await sleep(160);
+  storeMod.foldLink(expFolder.id, expL1.id);
+  storeMod.foldLink(expFolder.id, expL2.id);
+  await sleep(200);
+  const expCount = storeMod.expandFolder(expFolder.id);
+  await sleep(300);
+  must(expCount === 2 && !S().links.some((l) => l.id === expFolder.id), '文件夹可展开为独立图标并移除原文件夹');
+  must(S().links.some((l) => l.title === '展开测试A') && S().links.some((l) => l.title === '展开测试B'), '展开后子链接保留在桌面');
+  S().links.filter((l) => l.title === '展开测试A' || l.title === '展开测试B').forEach((l) => storeMod.removeLink(l.id));
+  await sleep(180);
+
+  const calMod = await mod('calendar-info.js');
+  const springInfo = calMod.calendarDayInfo(new Date(2027, 1, 6));
+  must(springInfo.holiday && springInfo.holiday.on === 'rest' && springInfo.holiday.plan.name === '春节', '日历增强识别 2027 春节法定假期');
+  must(!!calMod.solarTermOf(new Date(2026, 11, 22)), '日历增强提供二十四节气计算');
+  const calW = storeMod.addWidget('calendar', S().activeGroupId, { w: 2, h: 1 });
+  await sleep(300);
+  let calTileV6 = d.querySelector(`#grid .tile.widget[data-id="${calW.id}"]`);
+  must(!!calTileV6 && calTileV6.querySelectorAll('.cal-day').length >= 42, '日历磁贴渲染月历网格');
+  calTileV6.querySelector('.widget-expand').click();
+  await sleep(420);
+  must(!!d.querySelector('.widget-modal .cal-expanded .cal-detail'), '日历弹窗展示日期详情与放假安排');
+  const calNext = d.querySelector('.widget-modal .cal-nav:last-child');
+  if (calNext) calNext.click();
+  await sleep(260);
+  must(!!d.querySelector('.widget-modal .cal-plan-list') && d.querySelector('.widget-modal .cal-plan-list').textContent.includes('2027'), '日历弹窗列出全年法定假期安排');
+  d.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  await sleep(260);
+  storeMod.removeWidget(calW.id);
+  await sleep(200);
+
+  const backup = await storeMod.createBackup('自测备份');
+  must(!!backup && (await storeMod.listBackups()).some((b) => b.at === backup.at), '可创建并列出本地历史备份');
+  storeMod.setSetting('footerQuote', true);
+  await sleep(260);
+  const restored = await storeMod.restoreBackup(backup.at);
+  await sleep(380);
+  must(!!restored && restored.ok && storeMod.get().settings.footerQuote === false, '可从历史备份恢复配置');
+  const backupsAfter = await storeMod.listBackups();
+  must(backupsAfter.length >= 1 && backupsAfter.length <= 5, `历史备份最多保留 5 份（当前 ${backupsAfter.length} 份）`);
 
   lines.push('');
   lines.push(`<span class="${fail === 0 ? 'ok' : 'fail'}">RESULT ${fail === 0 ? 'ALL PASS' : fail + ' FAILED'}</span>  通过 ${pass} / 失败 ${fail}`);

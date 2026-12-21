@@ -82,6 +82,33 @@ function scheduleClock() {
   }, Math.max(200, delay));
 }
 
+/* ---------- 底部一言（可选，按日期轮换，不联网） ---------- */
+
+const FOOTER_QUOTES = [
+  '把复杂的事做简单，把简单的事做扎实。',
+  '今天的进度，比完美的计划更值钱。',
+  '慢一点没关系，方向对就行。',
+  '与其焦虑，不如把下一步写下来。',
+  '工具是手的延伸，习惯才是效率。',
+  '做减法，比做加法更难。',
+  '先跑通，再跑快。',
+  '每一个稳定的系统，都是一次次小修小补攒出来的。',
+  '注意力在哪里，产出就在哪里。',
+  '不必等状态好，先开始五分钟。',
+  '生活的质感，藏在那些顺手的小事里。',
+  '留一点空白，脑子才转得动。'
+];
+
+function paintFooterQuote() {
+  const node = $('footer-quote');
+  if (!node) return;
+  const on = !!store.get().settings.footerQuote;
+  node.hidden = !on;
+  if (!on) return;
+  const day = Math.floor(new Date().setHours(0, 0, 0, 0) / 86400000);
+  node.textContent = `「${FOOTER_QUOTES[day % FOOTER_QUOTES.length]}」`;
+}
+
 /* ---------- 搜索引擎按钮 ---------- */
 
 function paintEngineButton() {
@@ -197,6 +224,7 @@ function renderAll() {
   renderSidebar();
   renderGroups();
   renderGrid();
+  paintFooterQuote();
   paintSyncDot(sync.status());
 }
 
@@ -351,6 +379,7 @@ async function boot() {
     renderSidebar();
     renderGroups();
     if (reason !== 'memo' && reason !== 'widget-data' && reason !== 'wallpaper') renderGrid();
+    paintFooterQuote();
     refreshSettings();
     if (reason === 'settings' || reason === 'remote' || reason === 'import' || reason === 'engine-add' || reason === 'engine-remove') {
       refreshSearchPanel();

@@ -444,6 +444,45 @@ export function pull({ silent = false, force = false } = {}) {
   });
 }
 
+/**
+ * 定时同步一次（先拉后推）：远端比本机新就覆盖本机；否则本地有改动或远端为空就推送
+ * @returns {Promise<'pull'|'push'|'same'|false>}
+ */
+export function syncNow({ silent = false } = {}) {
+  if (!creds.url) {
+    emit('off', '未配置 WebDAV');
+    return Promise.resolve(false);
+  }
+  return enqueue(async () => {
+    if (!silent) emit('syncing', '正在定时同步');
+    try {
+      await ensureAccess();
+      const remote = await getRemote();
+      const local = store.get();
+      const remoteAt = Number(remote && remote.data && remote.data.updatedAt) || 0;
+      const localAt = Number(local.updatedAt) || 0;
+      if (remote && remoteAt > localAt) {
+        store.replace(remote.data, 'remote');
+        await markSynced(remote.etag);
+        emit('ok', `已拉取远端配置 ${timeStr()}`);
+        return 'pull';
+      }
+      if (!remote || localAt > remoteAt) {
+        const etag = await putRemote(store.get());
+        retryCount = 0;
+        await markSynced(etag);
+        emit('ok', `已推送 ${timeStr()}`);
+        return 'push';
+      }
+      await markSynced(remote.etag);
+      emit('ok', `已是最新 ${timeStr()}`);
+      return 'same';
+    } catch (err) {
+      return handleFailure(err, 'push');
+    }
+  });
+}
+
 export async function autoStart() {
   if (!creds.url) {
     emit('off', '未配置 WebDAV');
