@@ -9,6 +9,7 @@ import { WIDGET_LIST, WIDGET_CATS } from './widget-registry.js';
 
 const state = { cat: '全部', query: '' };
 const panelEl = () => document.getElementById('store-panel');
+const backdropEl = () => document.getElementById('store-backdrop');
 
 export function isWidgetStoreOpen() {
   const node = panelEl();
@@ -19,10 +20,13 @@ export function closeWidgetStore() {
   const node = panelEl();
   if (!node || !node.classList.contains('is-open')) return;
   node.classList.remove('is-open');
+  const bd = backdropEl();
+  if (bd) bd.classList.remove('is-open');
   setTimeout(() => {
     if (!node.classList.contains('is-open')) {
       node.hidden = true;
       node.textContent = '';
+      if (bd) bd.hidden = true;
     }
   }, 200);
 }
@@ -106,7 +110,13 @@ export function openWidgetStore() {
   if (!node) return;
   node.hidden = false;
   node.textContent = '';
+  const bd = backdropEl();
+  if (bd) {
+    bd.hidden = false;
+    bd.onclick = closeWidgetStore;
+  }
   void node.offsetWidth;
   node.classList.add('is-open');
+  if (bd) bd.classList.add('is-open');
   render();
 }

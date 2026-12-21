@@ -438,13 +438,7 @@ async function boot() {
   const exit = $('minimal-exit');
   if (exit) exit.addEventListener('click', () => store.toggleMinimal(false));
 
-  // 组件商城入口
-  const storeBtn = $('btn-store');
-  if (storeBtn) storeBtn.addEventListener('click', () => openWidgetStore());
-
-  // 书签管理入口
-  const bmBtn = $('btn-bookmarks');
-  if (bmBtn) bmBtn.addEventListener('click', () => openBookmarksApp());
+  // 组件商城入口已移至空白右键「添加组件…」；书签管理可通过 ?panel=bookmarks 打开
 
   // 窗口重新可见/聚焦时刷新时钟并检查待添加队列
   document.addEventListener('visibilitychange', () => {

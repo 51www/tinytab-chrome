@@ -1651,6 +1651,36 @@ body[data-label-size="lg"] .tile .label { font-size: 13.5px; }
 .app-panel[hidden] { display: none; }
 .app-panel.is-open { opacity: 1; }
 
+/* 组件商城 / 书签管理改为居中弹窗；壁纸库仍保持全屏 */
+.app-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 63;
+  background: rgba(4, 8, 18, 0.48);
+  backdrop-filter: blur(6px);
+  opacity: 0;
+  transition: opacity var(--dur) var(--ease);
+}
+.app-backdrop[hidden] { display: none; }
+.app-backdrop.is-open { opacity: 1; }
+
+#app-panel,
+#store-panel {
+  inset: auto;
+  top: 50%;
+  left: 50%;
+  width: min(1040px, calc(100vw - 48px));
+  height: min(700px, calc(100vh - 64px));
+  transform: translate(-50%, -50%) scale(0.98);
+  border: 1px solid var(--border-strong);
+  border-radius: 18px;
+  background: var(--modal-bg);
+  box-shadow: var(--shadow-lg);
+  transition: opacity var(--dur) var(--ease), transform var(--dur) var(--ease);
+}
+#app-panel.is-open,
+#store-panel.is-open { transform: translate(-50%, -50%) scale(1); }
+
 .app-head {
   display: flex;
   align-items: center;

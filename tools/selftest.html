@@ -68,7 +68,7 @@ async function run() {
   must(/<html[^>]+background-color:#0f172a/.test(newtabSource) && /root\.style\.setProperty\('--wp-dim'/.test(newtabSource), '新标签页首帧深色兜底与遮罩强度内联前置');
   const paint = JSON.parse(w.localStorage.getItem('tinytab.paint') || 'null');
   must(!!paint && paint.theme === 'auto' && !!paint.wallpaper && typeof paint.wallpaper.dim === 'number', '首屏绘制快照已镜像到 localStorage');
-  must(!!d.getElementById('btn-store'), '顶栏存在组件商城入口按钮');
+  must(!d.getElementById('btn-store') && !d.getElementById('btn-bookmarks'), '顶栏已隐藏组件商城与书签管理图标');
 
   // 2. 添加链接（C1/C2）
   d.querySelector('#grid .add-tile').click();
@@ -182,11 +182,15 @@ async function run() {
   await sleep(280);
   const memoAdd = d.querySelector('#store-panel .store-card[data-type="memo"] .store-add');
   must(!!memoAdd, '空白菜单可进入组件商城并找到备忘录');
+  const spRect = d.getElementById('store-panel').getBoundingClientRect();
+  must(spRect.width < w.innerWidth - 20 && spRect.height < w.innerHeight - 20, '组件商城为居中弹窗而非全屏');
+  must(!d.getElementById('store-backdrop').hidden, '组件商城带背景遮罩');
   if (memoAdd) memoAdd.click();
   await sleep(260);
   const closeStoreBtn = d.querySelector('#store-panel [aria-label="关闭组件商城"]');
   if (closeStoreBtn) closeStoreBtn.click();
   await sleep(320);
+  must(d.getElementById('store-backdrop').hidden, '关闭组件商城后遮罩隐藏');
   must(d.querySelectorAll('#grid .tile.widget').length === 1, '备忘录组件已加入栅格');
   const ta = d.querySelector('#grid .tile.widget textarea');
   if (ta) {
@@ -693,14 +697,19 @@ async function run() {
   must(!d.getElementById('quickfind').classList.contains('is-open'), 'Esc 关闭快速查找');
 
   // 20. 书签管理应用（C22，file:// 下为降级提示）
-  d.getElementById('btn-bookmarks').click();
+  const bmMod = await mod('bookmarks.js');
+  bmMod.openBookmarksApp();
   await sleep(350);
   const appPanel = d.getElementById('app-panel');
-  must(appPanel.classList.contains('is-open') && appPanel.textContent.includes('书签管理'), '顶栏书签按钮打书签管理应用');
+  must(appPanel.classList.contains('is-open') && appPanel.textContent.includes('书签管理'), '书签管理应用可正常打开');
+  const bmRect = appPanel.getBoundingClientRect();
+  must(bmRect.width < w.innerWidth - 20 && bmRect.height < w.innerHeight - 20, '书签管理为居中弹窗而非全屏');
+  must(!d.getElementById('bookmarks-backdrop').hidden, '书签管理带背景遮罩');
   must(appPanel.textContent.includes('仅在 Chrome 扩展环境中可用'), 'file:// 预览下给出降级提示（扩展环境读取 chrome.bookmarks）');
   d.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
   await sleep(320);
   must(!appPanel.classList.contains('is-open'), 'Esc 关闭书签管理');
+  must(d.getElementById('bookmarks-backdrop').hidden, '关闭书签管理后遮罩隐藏');
 
   /* ======================= M3 ======================= */
   // 22.1 预置分组与侧边栏（B12 / B13 / B14 / B20）

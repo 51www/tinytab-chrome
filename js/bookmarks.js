@@ -19,6 +19,7 @@ const state = {
 };
 
 const panelEl = () => document.getElementById('app-panel');
+const backdropEl = () => document.getElementById('bookmarks-backdrop');
 
 export function isBookmarksOpen() {
   const node = panelEl();
@@ -29,10 +30,13 @@ export function closeBookmarksApp() {
   const node = panelEl();
   if (!node || !node.classList.contains('is-open')) return;
   node.classList.remove('is-open');
+  const bd = backdropEl();
+  if (bd) bd.classList.remove('is-open');
   setTimeout(() => {
     if (!node.classList.contains('is-open')) {
       node.hidden = true;
       node.textContent = '';
+      if (bd) bd.hidden = true;
     }
   }, 200);
 }
@@ -311,8 +315,14 @@ export async function openBookmarksApp() {
   node.hidden = false;
   node.textContent = '';
   node.append(el('div', { class: 'app-empty' }, [el('p', { class: 'row-desc', text: '正在读取书签…' })]));
+  const bd = backdropEl();
+  if (bd) {
+    bd.hidden = false;
+    bd.onclick = closeBookmarksApp;
+  }
   void node.offsetWidth;
   node.classList.add('is-open');
+  if (bd) bd.classList.add('is-open');
   if (hasBookmarksApi()) await loadBookmarks();
   render();
 }
