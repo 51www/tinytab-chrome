@@ -54,10 +54,9 @@ body.has-wallpaper-image .tile .label {
 
 .brand {
   font-family: var(--font-sans);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
+  letter-spacing: 0.04em;
   color: var(--fg-subtle);
   user-select: none;
 }
