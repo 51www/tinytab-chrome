@@ -2999,6 +2999,17 @@ body:not(.no-sidebar):not(.minimal) .app { padding-left: 92px; }
   .grid:not(.free) .tile.widget.w-3 { grid-column: span 2; }
 }
 
+/* 侧边栏位置：左侧（默认） / 右侧 */
+body[data-sidebar-pos="right"] .sidebar { left: auto; right: 12px; }
+body[data-sidebar-pos="right"].sidebar-autohide .sidebar:not(.is-revealed):not(:hover):not(:focus-within) {
+  transform: translate(calc(100% + 14px), -50%);
+}
+body[data-sidebar-pos="right"].sidebar-autohide .sidebar-hot { left: auto; right: 0; }
+body[data-sidebar-pos="right"]:not(.no-sidebar):not(.minimal) .app { padding-left: 0; padding-right: 92px; }
+@media (max-width: 720px) {
+  body[data-sidebar-pos="right"]:not(.no-sidebar):not(.minimal) .app { padding-left: 14px; padding-right: 14px; }
+}
+
 /* 组件弹窗放大（备忘录 / 待办 / 股市等获得更大操作空间） */
 .widget-modal-backdrop {
   position: fixed;

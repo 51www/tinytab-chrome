@@ -155,6 +155,7 @@
   b.classList.toggle('no-sidebar', sb.show === false);
   b.classList.toggle('sidebar-autohide', !!sb.autoHide);
   b.classList.toggle('sidebar-tint', sb.tint !== false);
+  b.dataset.sidebarPos = sb.position === 'right' ? 'right' : 'left';
   var wp = p.wallpaper || {};
   var esc = function (v) { return 'url("' + String(v).replace(/["\\\n]/g, encodeURIComponent) + '")'; };
   var wall = document.getElementById('wallpaper');

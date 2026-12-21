@@ -737,6 +737,17 @@ async function run() {
   must(d.body.classList.contains('sidebar-autohide'), '开启自动隐藏 → body.sidebar-autohide（B14）');
   storeMod.setSetting('sidebar.autoHide', false);
   await sleep(150);
+  storeMod.setSetting('sidebar.position', 'right');
+  await sleep(180);
+  const sbRight = d.getElementById('sidebar').getBoundingClientRect();
+  const appEl = d.querySelector('.app');
+  const appCs = w.getComputedStyle(appEl);
+  must(d.body.dataset.sidebarPos === 'right' && sbRight.right > w.innerWidth - 40 && sbRight.left > w.innerWidth / 2, '侧边栏可切换到页面右侧');
+  must(appCs.paddingRight === '92px' && appCs.paddingLeft === '0px', '侧边栏在右侧时主内容预留右侧间距');
+  storeMod.setSetting('sidebar.position', 'left');
+  await sleep(150);
+  const sbLeft = d.getElementById('sidebar').getBoundingClientRect();
+  must(d.body.dataset.sidebarPos === 'left' && sbLeft.left < 40 && sbLeft.right < w.innerWidth / 2, '侧边栏可切回页面左侧');
 
   // 22.2 文件夹（B16 / B17）与全局查找包含文件夹子项
   const folder1 = storeMod.addFolder('资料夹');
@@ -974,6 +985,7 @@ async function run() {
   must(!!d.querySelector('#drawer [data-select="wpTransition"]') && d.querySelectorAll('#drawer [data-select="wpTransition"] option').length === 4, '壁纸切换动效 4 项可选');
   must(!!d.querySelector('#drawer [data-toggle="folders"]'), '设置「实验功能」含文件夹开关（I9）');
   must(!!d.querySelector('#drawer [data-toggle="sidebarShow"]') && !!d.querySelector('#drawer [data-toggle="sidebarAutoHide"]') && !!d.querySelector('#drawer [data-toggle="sidebarTint"]'), '设置「侧边栏」为真实开关（显示 / 自动隐藏 / 随壁纸主色）');
+  must(d.querySelectorAll('#drawer [data-seg="sidebarPos"] button').length === 2, '设置「侧边栏」提供左侧 / 右侧位置切换');
   must(S().settings.wallpaper.auto.sources.includes('365') === false && S().settings.wallpaper.auto.sources.length >= 2, '壁纸自动切换来源默认 2 个');
 
   // 22.10 本地壁纸上传（IndexedDB）+ WebDAV 同步模块（v0.4.0）

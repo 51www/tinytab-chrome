@@ -306,6 +306,7 @@ export function apply(cfg) {
   document.body.classList.toggle('no-sidebar', sb.show === false);
   document.body.classList.toggle('sidebar-autohide', !!sb.autoHide);
   document.body.classList.toggle('sidebar-tint', sb.tint !== false);
+  document.body.dataset.sidebarPos = sb.position === 'right' ? 'right' : 'left';
 
   const exit = document.getElementById('minimal-exit');
   if (exit) exit.hidden = !s.minimal;

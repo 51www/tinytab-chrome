@@ -1093,11 +1093,26 @@ function buildSidebar(cfg) {
   refs.sbShow = toggle('sidebarShow', sb.show !== false, (v) => store.setSetting('sidebar.show', v), '显示侧边栏');
   refs.sbAutoHide = toggle('sidebarAutoHide', !!sb.autoHide, (v) => store.setSetting('sidebar.autoHide', v), '侧边栏自动隐藏');
   refs.sbTint = toggle('sidebarTint', sb.tint !== false, (v) => store.setSetting('sidebar.tint', v), '侧边栏随壁纸主色');
+  refs.sbPos = segmented(
+    'sidebarPos',
+    [
+      { value: 'left', label: '左侧' },
+      { value: 'right', label: '右侧' }
+    ],
+    sb.position === 'right' ? 'right' : 'left',
+    (v) => {
+      store.setSetting('sidebar.position', v);
+      for (const b of refs.sbPos.querySelectorAll('button')) {
+        b.setAttribute('aria-pressed', String(b.dataset.value === v));
+      }
+    }
+  );
 
   return section(
     '侧边栏',
-    row('显示侧边栏', refs.sbShow, '页面左侧纵向展示全部分组，点击即可切换分组（B13）'),
-    row('自动隐藏', refs.sbAutoHide, '平时收起，鼠标移到屏幕左边缘或键盘聚焦时滑出（B14）'),
+    row('位置', refs.sbPos, '侧边栏可贴在页面左侧或右侧，主内容会自动为对应一侧预留宽度'),
+    row('显示侧边栏', refs.sbShow, '在页面边缘纵向展示全部分组，点击即可切换分组（B13）'),
+    row('自动隐藏', refs.sbAutoHide, '平时收起，鼠标移到屏幕左 / 右边缘或键盘聚焦时滑出（B14）'),
     row('随壁纸主色', refs.sbTint, '从当前纯色 / 渐变 / 图片壁纸取主色，作为侧边栏底色（B20；跨域图片取色失败时回退默认色）')
   );
 }

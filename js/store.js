@@ -101,7 +101,7 @@ export function paintSnapshot(cfg = state) {
     labelLines: Number(s.labelLines) === 2 ? 2 : 1,
     labelSize: ['sm', 'md', 'lg'].includes(s.labelSize) ? s.labelSize : 'md',
     clockFont: s.clockFont || 'sans',
-    sidebar: { show: sb.show !== false, autoHide: !!sb.autoHide, tint: sb.tint !== false },
+    sidebar: { show: sb.show !== false, autoHide: !!sb.autoHide, tint: sb.tint !== false, position: sb.position === 'right' ? 'right' : 'left' },
     wallpaper: {
       type: wp.type || 'gradient',
       value: paintWpValue,
@@ -220,7 +220,7 @@ export function defaultSettings() {
     labelSize: 'md',
     iconScale: 'md',
     footerQuote: false,
-    sidebar: { show: true, autoHide: false, tint: true }, // B13 / B14 / B20
+    sidebar: { show: true, autoHide: false, tint: true, position: 'left' }, // B13 / B14 / B20 / 侧边栏位置 left|right
     experimental: { folders: true }, // I9 / B16
     syncHourly: true,
     customEngines: [],
@@ -385,6 +385,7 @@ export function migrate(raw) {
   const settings = Object.assign({}, base.settings, raw.settings || {});
   settings.wallpaper = normalizeWallpaper(settings.wallpaper);
   settings.sidebar = Object.assign({}, base.settings.sidebar, settings.sidebar && typeof settings.sidebar === 'object' ? settings.sidebar : {});
+  settings.sidebar.position = settings.sidebar.position === 'right' ? 'right' : 'left';
   settings.experimental = Object.assign({}, base.settings.experimental, settings.experimental && typeof settings.experimental === 'object' ? settings.experimental : {});
   settings.columns = Math.max(MIN_COLUMNS, Math.min(MAX_COLUMNS, Number(settings.columns) || 8));
   if (settings.layout !== 'free') settings.layout = 'flow';
