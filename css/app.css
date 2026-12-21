@@ -59,6 +59,7 @@ body.has-wallpaper-image .tile .label {
   letter-spacing: 0.04em;
   color: var(--fg-subtle);
   user-select: none;
+  visibility: hidden;
 }
 
 .brand span {
