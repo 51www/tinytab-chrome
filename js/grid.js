@@ -604,9 +604,6 @@ function flowDragOver(e) {
   const reference = insertBefore ? best : best.nextSibling;
   if (reference === dragging) return;
   grid.insertBefore(dragging, reference);
-
-  const addTile = grid.querySelector('.add-tile');
-  if (addTile) grid.append(addTile);
 }
 
 /** 自由布局：指针所在格高亮（B5） */
@@ -650,16 +647,6 @@ function handleDrop(e) {
     return;
   }
   commitOrder();
-}
-
-function buildAddTile() {
-  const btn = el(
-    'button',
-    { class: 'add-tile', type: 'button', title: '添加链接（右键空白处也可以）' },
-    [el('span', { html: svgIcon('plus', 18) }), el('span', { text: '添加' })]
-  );
-  btn.addEventListener('click', () => openLinkDialog({ mode: 'add' }));
-  return btn;
 }
 
 function buildEmptyState() {
@@ -707,8 +694,6 @@ export function renderGrid() {
     grid.append(tile);
     if (item.type) attachWidgetResize(tile, item);
   }
-
-  grid.append(buildAddTile());
 }
 
 export function initGrid() {

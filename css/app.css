@@ -396,30 +396,6 @@ body.hide-clock .clock { display: none; }
 
 .tile.drop-hint { background: var(--accent-soft); }
 
-/* 添加磁贴 */
-.add-tile {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 9px;
-  min-height: 100px;
-  border-radius: 16px;
-  border: 1px dashed var(--border-strong);
-  background: color-mix(in srgb, var(--card-translucent) 42%, transparent);
-  color: var(--fg-muted);
-  transition: border-color var(--dur) var(--ease), color var(--dur) var(--ease),
-    background var(--dur) var(--ease);
-}
-
-.add-tile:hover {
-  border-color: var(--accent-ring);
-  color: var(--fg);
-  background: var(--accent-soft);
-}
-
-.add-tile span { font-size: 12px; }
-
 /* ---------- 备忘录组件（图标同栅格，跨 2 列） ---------- */
 .tile.widget {
   grid-column: span 3;
@@ -1343,7 +1319,6 @@ body[data-label-size="lg"] .tile .label { font-size: 13.5px; }
 /* ---------- 自由布局（B5） ---------- */
 .grid.free { grid-auto-rows: 104px; }
 .grid.free .tile { height: 100%; min-height: 0; }
-.grid.free .add-tile { height: 100%; min-height: 0; }
 .grid-ghost {
   border-radius: var(--radius-lg);
   border: 2px dashed var(--accent-ring);

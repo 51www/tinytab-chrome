@@ -54,9 +54,17 @@ async function run() {
   }
 
   // 1. 首屏
+  const openAddViaContextMenu = async () => {
+    const ev = new w.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 600, clientY: 700 });
+    d.body.dispatchEvent(ev);
+    await sleep(120);
+    const add = [...d.querySelectorAll('#menu .menu-item')].find((b) => b.textContent.trim().startsWith('添加链接'));
+    if (add) add.click();
+    await sleep(200);
+  };
   let tiles = d.querySelectorAll('#grid .tile');
   must(tiles.length >= 8, `首屏渲染 ${tiles.length} 个图标`);
-  must(d.querySelectorAll('#grid .add-tile').length === 1, '存在「添加」磁贴');
+  must(d.querySelectorAll('#grid .add-tile').length === 0, '桌面不显示「添加」磁贴（改由空白右键添加）');
   must(d.querySelectorAll('.group-tab').length === 5, `默认 5 个预置分组（B12）`);
   must(d.getElementById('clock-time').textContent.includes(':'), '时钟已渲染');
   must(d.getElementById('engine-btn').textContent.length > 0, '搜索引擎图标已渲染');
@@ -71,9 +79,8 @@ async function run() {
   must(!d.getElementById('btn-store') && !d.getElementById('btn-bookmarks'), '顶栏已隐藏组件商城与书签管理图标');
 
   // 2. 添加链接（C1/C2）
-  d.querySelector('#grid .add-tile').click();
-  await sleep(200);
-  must(d.getElementById('modal').classList.contains('is-open'), '点击「添加」打开弹窗');
+  await openAddViaContextMenu();
+  must(d.getElementById('modal').classList.contains('is-open'), '空白右键「添加链接」打开弹窗');
   must(d.querySelectorAll('.site-item').length > 5, `站点库列出 ${d.querySelectorAll('.site-item').length} 条`);
 
   const siteSearch = d.getElementById('dlg-site');
@@ -369,8 +376,8 @@ async function run() {
 
   // 13. 图标定制：图标库 + 大尺寸 + 横条 + 背景色 + 缩放（C6/C10/C11/C12）
   const tabBtn = (label) => [...d.querySelectorAll('.icon-tabs .icon-tab')].find((b) => b.textContent === label);
-  d.querySelector('#grid .add-tile').click();
-  await sleep(250);
+  await openAddViaContextMenu();
+  await sleep(100);
   must(d.getElementById('modal').classList.contains('wide'), '添加弹窗为宽版（含图标定制区）');
   d.getElementById('dlg-name').value = '定制图标';
   d.getElementById('dlg-url').value = 'custom.example.com';
