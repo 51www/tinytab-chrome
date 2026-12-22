@@ -288,7 +288,7 @@ export function buildWidgetTile(widget) {
     dataset: { id: widget.id, kind: 'widget', type: widget.type }
   });
 
-  const title = el('span', { class: 'widget-title' }, [
+  const title = el('span', { class: 'widget-title is-expandable', role: 'button', tabindex: '0', title: `查看${meta.name}详情` }, [
     el('span', { class: 'w-emoji', text: meta.icon }),
     el('span', { class: 'w-name', text: meta.name }),
     locked ? el('span', { class: 'w-lock', text: '🔒', title: '已锁定' }) : null
@@ -319,6 +319,18 @@ export function buildWidgetTile(widget) {
   expandBtn.addEventListener('click', (e) => {
     e.stopPropagation();
     openWidgetModal(widget);
+  });
+  // 点标题也能打开弹窗详情；拖拽会触发 dragstart，原生拖拽会吞掉 click，不会误开
+  const openByTitle = (e) => {
+    e.stopPropagation();
+    openWidgetModal(widget);
+  };
+  title.addEventListener('click', openByTitle);
+  title.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      openByTitle(e);
+    }
   });
   head.addEventListener('dblclick', (e) => {
     if (e.target.closest && e.target.closest('button')) return;

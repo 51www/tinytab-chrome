@@ -50,12 +50,20 @@ function inputEl(props) {
  * E1 天气（Open-Meteo，免密钥）
  * ========================================================= */
 
+const WIND_DIRS = ['北', '东北', '东', '东南', '南', '西南', '西', '西北'];
+
+function windDirText(deg) {
+  const v = Number(deg);
+  if (!Number.isFinite(v)) return '';
+  return `${WIND_DIRS[Math.round((((v % 360) + 360) % 360) / 45) % 8]}风`;
+}
+
 const weather = {
   type: 'weather',
   name: '天气',
   icon: '🌤️',
   cat: '联网',
-  desc: '当前天气与未来三天预报 · Open-Meteo 免密钥接口',
+  desc: '当前天气与未来预报 · 点标题看 24 小时逐时、7 天趋势与湿度风力等详情（Open-Meteo 免密钥）',
   w: 2,
   configurable: true,
   clearable: true,
@@ -63,8 +71,122 @@ const weather = {
     let alive = true;
     let editing = false;
     let loading = false;
+    const inModal = !!(api.tile && api.tile.classList && api.tile.classList.contains('widget-modal'));
     const d = () => api.widget.data || {};
     if (!d().lat) api.save({ city: '北京', lat: 39.9075, lon: 116.3972 });
+
+    const startEdit = () => {
+      editing = true;
+      render();
+    };
+
+    /** 弹窗详情：左侧当前 + 指标 + 24 小时，右侧 7 天趋势 */
+    const renderWide = (cache, data, msg) => {
+      const cur = cache.current || {};
+      const daily = cache.daily || {};
+      const hourly = cache.hourly || {};
+      const [txt, ico] = weatherInfo(cur.weather_code);
+      const cityName = data.city || '当前位置';
+      const hi = daily.temperature_2m_max ? Math.round(Number(daily.temperature_2m_max[0])) : null;
+      const lo = daily.temperature_2m_min ? Math.round(Number(daily.temperature_2m_min[0])) : null;
+
+      const hero = el('div', { class: 'wx-hero' }, [
+        el('span', { class: 'wx-hero-ico', text: ico }),
+        el('div', { class: 'wx-hero-body' }, [
+          el('div', { class: 'wx-hero-temp', text: `${Math.round(Number(cur.temperature_2m))}°` }),
+          el('div', { class: 'wx-hero-meta', text: `${cityName} · ${txt}` }),
+          el('div', { class: 'wx-hero-meta', text: cur.apparent_temperature != null ? `体感 ${Math.round(Number(cur.apparent_temperature))}°` : '' })
+        ]),
+        el('div', { class: 'wx-hero-range' }, [
+          el('div', { text: hi != null ? `最高 ${hi}°` : '' }),
+          el('div', { text: lo != null ? `最低 ${lo}°` : '' }),
+          el('div', { class: 'wx-hero-upd', text: cache.ts ? `更新 ${new Date(cache.ts).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}` : '' })
+        ])
+      ]);
+
+      const metric = (k, v) => el('div', { class: 'wx-metric' }, [el('div', { class: 'wx-metric-k', text: k }), el('div', { class: 'wx-metric-v', text: v || '—' })]);
+      const sunrise = daily.sunrise && daily.sunrise[0] ? String(daily.sunrise[0]).slice(11, 16) : '';
+      const sunset = daily.sunset && daily.sunset[0] ? String(daily.sunset[0]).slice(11, 16) : '';
+      const metrics = el('div', { class: 'wx-metrics' }, [
+        metric('湿度', cur.relative_humidity_2m != null ? `${Math.round(Number(cur.relative_humidity_2m))}%` : ''),
+        metric('风', cur.wind_speed_10m != null ? `${Math.round(Number(cur.wind_speed_10m))} km/h ${windDirText(cur.wind_direction_10m)}` : ''),
+        metric('气压', cur.pressure_msl != null ? `${Math.round(Number(cur.pressure_msl))} hPa` : ''),
+        metric('降水概率', daily.precipitation_probability_max && daily.precipitation_probability_max[0] != null ? `${Math.round(Number(daily.precipitation_probability_max[0]))}%` : ''),
+        metric('紫外线', daily.uv_index_max && daily.uv_index_max[0] != null ? `${Number(daily.uv_index_max[0]).toFixed(1)}` : ''),
+        metric('日出 / 日落', sunrise && sunset ? `${sunrise} / ${sunset}` : '')
+      ]);
+
+      // 24 小时逐时：从「当前小时」往后取 24 条
+      const hTime = Array.isArray(hourly.time) ? hourly.time : [];
+      const hTemp = Array.isArray(hourly.temperature_2m) ? hourly.temperature_2m : [];
+      const hPop = Array.isArray(hourly.precipitation_probability) ? hourly.precipitation_probability : [];
+      const hCode = Array.isArray(hourly.weather_code) ? hourly.weather_code : [];
+      const nowISO = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}-${String(new Date().getDate()).padStart(2, '0')}T${String(new Date().getHours()).padStart(2, '0')}`;
+      let start = hTime.findIndex((t) => String(t).slice(0, 13) >= nowISO);
+      if (start < 0) start = 0;
+      const hourCells = [];
+      for (let i = start; i < Math.min(start + 24, hTime.length); i += 1) {
+        const [, hIco] = weatherInfo(hCode[i]);
+        const pop = hPop[i] != null ? Math.round(Number(hPop[i])) : null;
+        hourCells.push(
+          el('div', { class: 'wx-hour' + (i === start ? ' is-now' : '') }, [
+            el('span', { class: 'wx-hour-time', text: i === start ? '现在' : `${String(hTime[i]).slice(11, 13)}时` }),
+            el('span', { class: 'wx-hour-ico', text: hIco }),
+            el('span', { class: 'wx-hour-t', text: hTemp[i] != null ? `${Math.round(Number(hTemp[i]))}°` : '–' }),
+            el('span', { class: 'wx-hour-p', text: pop != null && pop > 0 ? `${pop}%` : '' })
+          ])
+        );
+      }
+      const hoursWrap = el('div', { class: 'wx-block wx-block-hours' }, [
+        el('div', { class: 'wx-cap', text: '未来 24 小时' }),
+        hourCells.length ? el('div', { class: 'wx-hours' }, hourCells) : el('div', { class: 'wx-empty-mini', text: '暂无逐时数据' })
+      ]);
+
+      // 7 天：温度条按本周最低/最高归一
+      const dTime = Array.isArray(daily.time) ? daily.time : [];
+      const dHi = Array.isArray(daily.temperature_2m_max) ? daily.temperature_2m_max : [];
+      const dLo = Array.isArray(daily.temperature_2m_min) ? daily.temperature_2m_min : [];
+      const dCode = Array.isArray(daily.weather_code) ? daily.weather_code : [];
+      const dPop = Array.isArray(daily.precipitation_probability_max) ? daily.precipitation_probability_max : [];
+      const spanMax = Math.max(...dHi.slice(0, 7).map(Number).filter(Number.isFinite));
+      const spanMin = Math.min(...dLo.slice(0, 7).map(Number).filter(Number.isFinite));
+      const span = Number.isFinite(spanMax) && Number.isFinite(spanMin) && spanMax > spanMin ? spanMax - spanMin : 1;
+      const dayRows = dTime.slice(0, 7).map((t, i) => {
+        const [, e] = weatherInfo(dCode[i]);
+        const h = Number(dHi[i]);
+        const l = Number(dLo[i]);
+        const pop = dPop[i] != null ? Math.round(Number(dPop[i])) : null;
+        const left = Number.isFinite(l) ? ((l - spanMin) / span) * 100 : 0;
+        const width = Number.isFinite(h) && Number.isFinite(l) ? Math.max(((h - l) / span) * 100, 6) : 6;
+        const label = i === 0 ? '今天' : '周' + '日一二三四五六'[new Date(`${t}T00:00:00`).getDay()];
+        const md = String(t).slice(5).replace('-', '/');
+        return el('div', { class: 'wx-day' + (i === 0 ? ' is-today' : '') }, [
+          el('span', { class: 'wx-day-name' }, [el('b', { text: label }), el('small', { text: md })]),
+          el('span', { class: 'wx-day-ico', text: e }),
+          el('span', { class: 'wx-day-pop', text: pop != null && pop > 0 ? `${pop}%` : '' }),
+          el('span', { class: 'wx-bar' }, [el('i', { class: 'wx-bar-fill', style: `left:${left.toFixed(1)}%;width:${width.toFixed(1)}%` })]),
+          el('span', { class: 'wx-day-temp', text: Number.isFinite(h) && Number.isFinite(l) ? `${Math.round(h)}° / ${Math.round(l)}°` : '–' })
+        ]);
+      });
+      const rainy = dPop.slice(0, 7).filter((p) => Number(p) > 0).length;
+      const sumTxt = Number.isFinite(spanMax) && Number.isFinite(spanMin) ? `一周 ${Math.round(spanMin)}° ~ ${Math.round(spanMax)}°${rainy ? ` · ${rainy} 天有降水` : ' · 无明显降水'}` : '';
+      const weekWrap = el('div', { class: 'wx-block wx-block-grow' }, [
+        el('div', { class: 'wx-cap', text: '未来 7 天' }),
+        dayRows.length ? el('div', { class: 'wx-week' }, dayRows) : el('div', { class: 'wx-empty-mini', text: '暂无预报数据' }),
+        sumTxt ? el('div', { class: 'wx-week-sum', text: sumTxt }) : null
+      ]);
+
+      const foot = el('div', { class: 'w-row w-between wx-foot' }, [
+        el('span', { class: 'w-hint', text: msg || (loading ? '刷新中…' : '数据来源 Open-Meteo') }),
+        (() => {
+          const b = el('button', { class: 'w-btn', type: 'button', text: '换城市' });
+          b.addEventListener('click', startEdit);
+          return b;
+        })()
+      ]);
+
+      body.append(el('div', { class: 'wx-wide' }, [el('div', { class: 'wx-col' }, [hero, metrics, hoursWrap]), el('div', { class: 'wx-col' }, [weekWrap])]), foot);
+    };
 
     const render = (msg) => {
       if (!alive) return;
@@ -111,6 +233,10 @@ const weather = {
         return;
       }
       const cur = cache.current || {};
+      if (inModal) {
+        renderWide(cache, data, msg);
+        return;
+      }
       const [txt, ico] = weatherInfo(cur.weather_code);
       const days = (cache.daily && cache.daily.time ? cache.daily.time : []).slice(0, 4);
       const main = el('div', { class: 'w-weather-main' }, [
@@ -155,10 +281,13 @@ const weather = {
       try {
         const lat = data.lat || 39.9075;
         const lon = data.lon || 116.3972;
-        const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,apparent_temperature,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=4`;
+        const cur = 'temperature_2m,apparent_temperature,weather_code,relative_humidity_2m,wind_speed_10m,wind_direction_10m,pressure_msl,precipitation';
+        const hourly = 'temperature_2m,precipitation_probability,weather_code';
+        const daily = 'weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,uv_index_max,precipitation_probability_max';
+        const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=${cur}&hourly=${hourly}&daily=${daily}&timezone=auto&forecast_days=7`;
         const j = await fetchJSON(url);
         if (!alive) return;
-        api.save({ cache: { ts: Date.now(), current: j.current, daily: j.daily } });
+        api.save({ cache: { ts: Date.now(), current: j.current, daily: j.daily, hourly: j.hourly } });
         loading = false;
         render();
       } catch {

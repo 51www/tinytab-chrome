@@ -2042,6 +2042,13 @@ html[data-theme="light"] .folder-pop {
 .widget-title .w-emoji { font-size: 12px; line-height: 1; }
 .widget-title .w-name { overflow: hidden; text-overflow: ellipsis; }
 .widget-title .w-lock { font-size: 9px; opacity: 0.75; }
+/* 标题可点击 → 打开弹窗详情（鼠标悬停给出可点提示，键盘可聚焦） */
+.widget-title.is-expandable { cursor: pointer; border-radius: 7px; padding: 1px 4px; margin: -1px -4px; transition: background var(--dur) var(--ease), color var(--dur) var(--ease); }
+.widget-title.is-expandable:hover { background: var(--surface-1); }
+.widget-title.is-expandable:hover .w-name { color: var(--accent); }
+.widget-title.is-expandable:active { transform: translateY(0.5px); }
+.widget-title.is-expandable:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 1px; }
+.tile.widget.is-locked .widget-title.is-expandable:active { transform: none; }
 .widget-tools { display: flex; align-items: center; gap: 3px; flex: 0 0 auto; }
 .widget-tools .widget-btn { width: 20px; height: 20px; font-size: 12px; }
 .widget-size:disabled { opacity: 0.45; cursor: default; }
@@ -2286,6 +2293,95 @@ html[data-theme="light"] .folder-pop {
 .w-weather-edit { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 5px; overflow-y: auto; }
 .w-weather-edit .w-chips { max-height: 44px; }
 .w-abb { position: absolute; top: 8px; right: 36px; }
+
+/* 天气 · 弹窗详情（点击磁贴标题 / ⤢ 打开） */
+.wx-wide {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1.12fr) minmax(238px, 0.88fr);
+  gap: 16px;
+}
+.wx-col { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 8px; overflow-x: hidden; overflow-y: auto; }
+.wx-block { display: flex; flex-direction: column; gap: 5px; min-height: 0; }
+.wx-block-grow { flex: 1 1 auto; min-height: 0; overflow: hidden; }
+/* 逐时区：窗口高就三排铺满，窗口矮则内部纵向滚动，避免被裁切 */
+.wx-block-hours { flex: 1 1 auto; min-height: 0; overflow: hidden; }
+.wx-cap { font-size: 10.5px; font-weight: 600; letter-spacing: 0.04em; color: var(--fg-faint); text-transform: uppercase; }
+.wx-empty-mini { font-size: 11.5px; color: var(--fg-faint); padding: 8px 2px; }
+
+.wx-hero {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 15px;
+  border: 1px solid var(--border);
+  border-radius: 15px;
+  background: var(--surface-1);
+}
+.wx-hero-ico { font-size: 34px; line-height: 1; flex: 0 0 auto; }
+.wx-hero-body { min-width: 0; flex: 1 1 auto; display: flex; flex-direction: column; gap: 1px; }
+.wx-hero-temp { font-size: 30px; font-weight: 700; line-height: 1.05; font-variant-numeric: tabular-nums; }
+.wx-hero-meta { font-size: 11.5px; color: var(--fg-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wx-hero-range { flex: 0 0 auto; text-align: right; font-size: 11.5px; color: var(--fg-muted); font-variant-numeric: tabular-nums; display: flex; flex-direction: column; gap: 2px; }
+.wx-hero-upd { color: var(--fg-faint); font-size: 10.5px; }
+
+.wx-metrics { flex: 0 0 auto; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
+.wx-metric { min-width: 0; padding: 7px 9px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-1); }
+.wx-metric-k { font-size: 10px; color: var(--fg-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wx-metric-v { margin-top: 2px; font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.wx-hours { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); grid-auto-rows: minmax(48px, auto); align-content: start; gap: 6px; height: 100%; min-height: 0; overflow-y: auto; }
+.wx-hour {
+  min-width: 0;
+  padding: 5px 3px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-1);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  font-variant-numeric: tabular-nums;
+}
+.wx-hour.is-now { border-color: var(--accent-ring); background: var(--accent-glow); }
+.wx-hour-time { font-size: 10px; color: var(--fg-muted); }
+.wx-hour-ico { font-size: 13px; line-height: 1; }
+.wx-hour-t { font-size: 11.5px; font-weight: 600; }
+.wx-hour-p { font-size: 9.5px; color: #7dd3fc; min-height: 12px; }
+
+.wx-week { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; }
+.wx-week-sum { flex: 0 0 auto; margin-top: 6px; font-size: 10.5px; color: var(--fg-faint); font-variant-numeric: tabular-nums; }
+.wx-day {
+  flex: 1 1 auto;
+  max-height: 48px;
+  display: grid;
+  grid-template-columns: 36px 18px 30px minmax(0, 1fr) 70px;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 7px;
+  border-radius: 10px;
+  font-size: 12px;
+}
+.wx-day.is-today,
+.wx-day:hover { background: var(--surface-1); }
+.wx-day-name { display: flex; flex-direction: column; line-height: 1.25; }
+.wx-day-name b { font-weight: 500; color: var(--fg-muted); font-size: 10.5px; }
+.wx-day-name small { color: var(--fg-faint); font-size: 9px; font-variant-numeric: tabular-nums; }
+.wx-day-ico { font-size: 13px; line-height: 1; text-align: center; }
+.wx-day-pop { font-size: 9.5px; color: #7dd3fc; }
+.wx-bar { position: relative; height: 5px; border-radius: 999px; background: rgba(255, 255, 255, 0.1); overflow: hidden; }
+.wx-bar-fill { position: absolute; top: 0; bottom: 0; border-radius: 999px; background: linear-gradient(90deg, #38bdf8, #fbbf24, #f87171); }
+.wx-day-temp { text-align: right; font-variant-numeric: tabular-nums; color: var(--fg-muted); }
+.wx-foot { flex: 0 0 auto; padding-top: 2px; }
+
+@media (max-width: 760px) {
+  .wx-wide { grid-template-columns: minmax(0, 1fr); }
+  .wx-hours { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .wx-hero-temp { font-size: 28px; }
+  .wx-hero-ico { font-size: 32px; }
+}
 
 /* 热搜 */
 .w-hot-list { display: flex; flex-direction: column; gap: 1px; }
