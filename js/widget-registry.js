@@ -220,23 +220,26 @@ const calendar = {
       const next = nextHoliday(new Date());
       if (next) {
         const nextText = next.state === 'ongoing'
-          ? `正在放假：${next.name}（${next.start} 至 ${next.end}）`
-          : `下一个假期：${next.name} · 还有 ${next.days} 天（${next.start} 至 ${next.end}，共 ${next.days} 天）`;
+          ? `正在放假：${next.name}（${next.start} 至 ${next.end}，共 ${next.total} 天）`
+          : `下一个假期：${next.name} · 还有 ${next.days} 天（${next.start} 至 ${next.end}，共 ${next.total} 天）`;
         detail.append(el('div', { class: 'cal-next-holiday', text: nextText }));
       }
 
       const yearPlans = holidayPlans(y);
       const planBox = el('div', { class: 'cal-plan-list' });
       planBox.append(el('div', { class: 'cal-plan-title', text: `${y} 年放假安排` }));
+      const nextPlan = nextHoliday(new Date());
+      const md = (s) => `${Number(String(s).slice(5, 7))}/${Number(String(s).slice(8, 10))}`;
       if (!yearPlans.length) {
         planBox.append(el('div', { class: 'cal-fest-empty', text: '这一年暂无已公布的放假安排' }));
       } else {
         for (const p of yearPlans) {
           const work = p.workDates.length ? ` · 调休上班 ${p.workDates.map((d) => `${d.getMonth() + 1}/${d.getDate()}`).join('、')}` : '';
+          const isNext = !!nextPlan && nextPlan.start === p.from && nextPlan.name === p.name;
           planBox.append(
-            el('div', { class: 'cal-plan-item' }, [
+            el('div', { class: 'cal-plan-item' + (isNext ? ' is-next' : '') }, [
               el('span', { class: 'cal-plan-name', text: p.name + (p.est ? '（估算）' : '') }),
-              el('span', { class: 'cal-plan-range', text: `${p.from.slice(5)} ~ ${p.to.slice(5)} · ${p.days} 天${work}` })
+              el('span', { class: 'cal-plan-range', text: `${md(p.from)} ~ ${md(p.to)} · ${p.days} 天${work}` })
             ])
           );
         }

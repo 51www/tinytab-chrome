@@ -61,27 +61,47 @@ export function dayInfo(date) {
   };
 }
 
-/* ---------- 法定节假日（2027 来自国务院办公厅通知；2028 为法定日期估算） ---------- */
+/* ---------- 法定节假日 ----------
+ * 2026：国办发明电〔2025〕7 号
+ * 2027：国办发明电〔2026〕? 号（2026-11-05 发布）
+ * 2028：国务院尚未公布，按法定日期 + 近年连休惯例估算（est: true，界面会标注「估算」）
+ * work 为该假期前后的调休上班日
+ */
 
 export const HOLIDAYS = [
-  { name: '元旦', start: '2027-01-01', end: '2027-01-03', days: 3 },
-  { name: '春节', start: '2027-02-05', end: '2027-02-13', days: 9 },
-  { name: '清明节', start: '2027-04-03', end: '2027-04-05', days: 3 },
-  { name: '劳动节', start: '2027-05-01', end: '2027-05-05', days: 5 },
-  { name: '端午节', start: '2027-06-09', end: '2027-06-09', days: 1 },
-  { name: '中秋节', start: '2027-09-15', end: '2027-09-15', days: 1 },
-  { name: '国庆节', start: '2027-10-01', end: '2027-10-07', days: 7 },
-  { name: '元旦', start: '2028-01-01', end: '2028-01-03', days: 3, est: true },
-  { name: '春节', start: '2028-01-25', end: '2028-02-02', days: 9, est: true },
-  { name: '清明节', start: '2028-04-04', end: '2028-04-06', days: 3, est: true },
-  { name: '劳动节', start: '2028-05-01', end: '2028-05-05', days: 5, est: true },
-  { name: '端午节', start: '2028-05-28', end: '2028-05-28', days: 1, est: true },
-  { name: '中秋节', start: '2028-10-03', end: '2028-10-03', days: 1, est: true },
-  { name: '国庆节', start: '2028-10-01', end: '2028-10-07', days: 7, est: true }
+  { name: '元旦', start: '2026-01-01', end: '2026-01-03', days: 3, work: ['2026-01-04'] },
+  { name: '春节', start: '2026-02-15', end: '2026-02-23', days: 9, work: ['2026-02-14', '2026-02-28'] },
+  { name: '清明节', start: '2026-04-04', end: '2026-04-06', days: 3, work: [] },
+  { name: '劳动节', start: '2026-05-01', end: '2026-05-05', days: 5, work: ['2026-05-09'] },
+  { name: '端午节', start: '2026-06-19', end: '2026-06-21', days: 3, work: [] },
+  { name: '中秋节', start: '2026-09-25', end: '2026-09-27', days: 3, work: [] },
+  { name: '国庆节', start: '2026-10-01', end: '2026-10-07', days: 7, work: ['2026-09-20', '2026-10-10'] },
+  { name: '元旦', start: '2027-01-01', end: '2027-01-03', days: 3, work: [] },
+  { name: '春节', start: '2027-02-05', end: '2027-02-13', days: 9, work: ['2027-01-31', '2027-02-14'] },
+  { name: '清明节', start: '2027-04-03', end: '2027-04-05', days: 3, work: [] },
+  { name: '劳动节', start: '2027-05-01', end: '2027-05-05', days: 5, work: ['2027-05-08'] },
+  { name: '端午节', start: '2027-06-09', end: '2027-06-09', days: 1, work: [] },
+  { name: '中秋节', start: '2027-09-15', end: '2027-09-15', days: 1, work: [] },
+  { name: '国庆节', start: '2027-10-01', end: '2027-10-07', days: 7, work: ['2027-09-26', '2027-10-09'] },
+  { name: '元旦', start: '2028-01-01', end: '2028-01-03', days: 3, est: true, work: [] },
+  { name: '春节', start: '2028-01-25', end: '2028-02-02', days: 9, est: true, work: [] },
+  { name: '清明节', start: '2028-04-04', end: '2028-04-06', days: 3, est: true, work: [] },
+  { name: '劳动节', start: '2028-05-01', end: '2028-05-05', days: 5, est: true, work: [] },
+  { name: '端午节', start: '2028-05-28', end: '2028-05-28', days: 1, est: true, work: [] },
+  { name: '中秋节', start: '2028-10-03', end: '2028-10-03', days: 1, est: true, work: [] },
+  { name: '国庆节', start: '2028-10-01', end: '2028-10-07', days: 7, est: true, work: [] }
 ];
 
-// 调休上班日（2027 官方安排）
-export const WORKDAYS_2027 = ['2027-01-31', '2027-02-14', '2027-05-08', '2027-09-26', '2027-10-09'];
+/** 全部调休上班日（按假期自带 work 字段汇总） */
+export const HOLIDAY_WORKDAYS = HOLIDAYS.reduce((acc, h) => acc.concat(h.work || []), []);
+
+/** 兼容旧引用：2027 年的调休上班日 */
+export const WORKDAYS_2027 = HOLIDAYS.filter((h) => h.start.startsWith('2027')).reduce((acc, h) => acc.concat(h.work || []), []);
+
+/** 某年已公布的放假安排（含估算年） */
+export function holidaysOfYear(year) {
+  return HOLIDAYS.filter((h) => Number(h.start.slice(0, 4)) === Number(year));
+}
 
 function parseDateKey(key) {
   const [y, m, d] = String(key).split('-').map(Number);
@@ -94,19 +114,20 @@ export function holidayOn(date) {
   for (const h of HOLIDAYS) {
     if (key >= h.start && key <= h.end) return { type: 'rest', name: h.name };
   }
-  if (WORKDAYS_2027.includes(key)) return { type: 'work', name: '班' };
+  if (HOLIDAY_WORKDAYS.includes(key)) return { type: 'work', name: '班' };
   return null;
 }
 
-/** 下一个假期（含进行中） */
+/** 下一个假期（含进行中）；days = 倒计时天数，total = 连休总天数 */
 export function nextHoliday(now = new Date()) {
   const today = startOfDay(now);
   for (const h of HOLIDAYS) {
     const start = parseDateKey(h.start);
     const end = parseDateKey(h.end);
-    if (today >= start && today <= end) return { ...h, state: 'ongoing', days: 0, endDate: end };
+    const total = daysBetween(start, end) + 1;
+    if (today >= start && today <= end) return { ...h, state: 'ongoing', days: 0, total, startDate: start, endDate: end };
     if (start > today) {
-      return { ...h, state: 'upcoming', days: daysBetween(today, start), startDate: start, endDate: end };
+      return { ...h, state: 'upcoming', days: daysBetween(today, start), total, startDate: start, endDate: end };
     }
   }
   return null;

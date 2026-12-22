@@ -1,11 +1,11 @@
 /**
  * calendar-info.js —— 日历增强信息（纯本地，不联网）
  * 农历干支生肖 / 二十四节气 / 公历与农历节日 / 法定假期与调休
- * 复用旧版 lunar.js 的农历转换与 widget-lib.js 的 2027 放假安排
+ * 复用旧版 lunar.js 的农历转换与 widget-lib.js 的法定放假安排（2026 / 2027 官方，2028 估算）
  */
 
 import { solarToLunar } from './lunar.js';
-import { HOLIDAYS, WORKDAYS_2027 } from './widget-lib.js';
+import { HOLIDAYS } from './widget-lib.js';
 
 const STEMS = '甲乙丙丁戊己庚辛壬癸';
 const BRANCHES = '子丑寅卯辰巳午未申酉戌亥';
@@ -171,7 +171,7 @@ export function holidayPlans(year) {
       year: start.getFullYear(),
       start,
       end: parseYMD(h.end),
-      workDates: WORKDAYS_2027.filter((w) => w.startsWith(`${start.getFullYear()}-`)).map(parseYMD)
+      workDates: (h.work || []).map(parseYMD)
     };
   }).sort((a, b) => a.start - b.start);
   return Number.isFinite(year) ? list.filter((h) => h.year === year) : list;

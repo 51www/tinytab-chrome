@@ -2187,6 +2187,8 @@ html[data-theme="light"] .folder-pop {
 .cal-plan-title { font-size: 11.5px; font-weight: 600; color: var(--fg-muted); margin-bottom: 4px; }
 .cal-plan-list { display: flex; flex-direction: column; gap: 3px; }
 .cal-plan-item { display: flex; gap: 8px; align-items: baseline; font-size: 11px; line-height: 1.45; }
+.cal-plan-item.is-next { background: var(--accent-glow); border-radius: 7px; padding: 2px 6px; margin: 0 -6px; }
+.cal-plan-item.is-next .cal-plan-name { color: var(--accent); }
 .cal-plan-name { flex: 0 0 auto; font-weight: 600; color: var(--fg); }
 .cal-plan-range { min-width: 0; color: var(--fg-muted); }
 @media (max-width: 760px) {
