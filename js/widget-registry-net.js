@@ -1004,4 +1004,408 @@ const stock = {
   }
 };
 
-export const NET_WIDGETS = { weather, hot, speedtest, fx, translate, stock };
+/* =========================================================
+ * USDT 实时价格（OKX 场外 C2C 最优价 + OKX 现货 USDT/USD + 银行汇率；CoinGecko 兜底）
+ * ========================================================= */
+
+const USDT_LIVE = new Map(); // 组件 id → 最近一次行情（内存缓存，避免轮询把配置写爆）
+const USDT_HIST = new Map(); // 组件 id → 本次会话的价格轨迹（画走势用）
+const USDT_HIST_MAX = 60;
+const USDT_SAVE_GAP = 5 * 60 * 1000;
+const USDT_OPEN_URL = 'https://www.okx.com/zh-hans/p2p-markets/cny/buy-usdt';
+
+function okxC2cUrl(side) {
+  return `https://www.okx.com/v3/c2c/tradingOrders/books?quoteCurrency=cny&baseCurrency=usdt&side=${side}&paymentMethod=all&userType=all&showTrade=false&showFollow=false&showAlreadyTraded=false&isAbleFilter=false`;
+}
+
+/** 从场外广告里取最优价：只看前 8 条，避开异常挂单 */
+function bestAdPrice(list, mode) {
+  const vals = (Array.isArray(list) ? list : [])
+    .slice(0, 8)
+    .map((a) => Number(a && a.price))
+    .filter((v) => Number.isFinite(v) && v > 0);
+  if (!vals.length) return null;
+  return mode === 'max' ? Math.max(...vals) : Math.min(...vals);
+}
+
+/* 多源竞速：每个源单独超时，整体按优先级取第一个成功的，慢源不拖住快源 */
+const USDT_SRC_TIMEOUT = 2600;
+
+async function pickFirst(candidates) {
+  const settled = await Promise.allSettled(candidates.map((fn) => fn()));
+  for (const r of settled) {
+    if (r.status === 'fulfilled' && r.value) return r.value;
+  }
+  return null;
+}
+
+/** 场外人民币最优价（OKX C2C；okx.com 在部分网络需要代理） */
+async function fetchOtcCny() {
+  const [sellRes, buyRes] = await Promise.allSettled([
+    fetchJSON(okxC2cUrl('sell'), { timeout: 3600 }),
+    fetchJSON(okxC2cUrl('buy'), { timeout: 3600 })
+  ]);
+  const sell = sellRes.status === 'fulfilled' ? sellRes.value : null;
+  const buy = buyRes.status === 'fulfilled' ? buyRes.value : null;
+  const otcBuy = bestAdPrice(sell && sell.data && sell.data.sell, 'min');
+  const otcSell = bestAdPrice(buy && buy.data && buy.data.buy, 'max');
+  if (otcBuy == null && otcSell == null) return null;
+  return { otcBuy, otcSell };
+}
+
+/** USDT 美元现货：OKX 现货 → CoinGecko → CoinLore（后两者国内可直连） */
+async function fetchUsdSpot() {
+  return pickFirst([
+    async () => {
+      const s = await fetchJSON('https://www.okx.com/api/v5/market/ticker?instId=USDT-USD', { timeout: USDT_SRC_TIMEOUT });
+      const t = (s && s.data && s.data[0]) || null;
+      const last = Number(t && t.last);
+      const open = Number(t && t.open24h);
+      if (!(last > 0)) throw new Error('bad');
+      return { spot: last, spotChg: open > 0 ? (last / open - 1) * 100 : null, spotSrc: 'okx' };
+    },
+    async () => {
+      const j = await fetchJSON('https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&ids=tether&price_change_percentage=24h', { timeout: USDT_SRC_TIMEOUT });
+      const row = Array.isArray(j) ? j[0] : null;
+      const p = Number(row && row.current_price);
+      if (!(p > 0)) throw new Error('bad');
+      const chg = Number(row.price_change_percentage_24h);
+      return { spot: p, spotChg: Number.isFinite(chg) ? chg : null, spotSrc: 'coingecko' };
+    },
+    async () => {
+      const j = await fetchJSON('https://api.coinlore.net/api/ticker/?id=518', { timeout: 3200 });
+      const row = Array.isArray(j) ? j[0] : null;
+      const p = Number(row && row.price_usd);
+      if (!(p > 0)) throw new Error('bad');
+      const chg = Number(row.percent_change_24h);
+      return { spot: p, spotChg: Number.isFinite(chg) ? chg : null, spotSrc: 'coinlore' };
+    }
+  ]);
+}
+
+/** USD→CNY：东方财富离岸人民币（盘中实时） → 中国外汇交易中心中间价 → exchangerate-api → open.er-api */
+async function fetchUsdCny() {
+  return pickFirst([
+    async () => {
+      const j = await fetchJSON('https://push2.eastmoney.com/api/qt/ulist.np/get?fltt=2&secids=133.USDCNH&fields=f2,f3,f12,f14', { timeout: USDT_SRC_TIMEOUT });
+      const row = j && j.data && j.data.diff && j.data.diff[0];
+      const v = Number(row && row.f2);
+      if (!(v > 0)) throw new Error('bad');
+      const chg = Number(row && row.f3);
+      return { fx: v, fxChg: Number.isFinite(chg) ? chg : null, fxSrc: 'CNH' };
+    },
+    async () => {
+      const j = await fetchJSON('https://www.chinamoney.com.cn/r/cms/www/chinamoney/data/fx/ccpr.json', { timeout: USDT_SRC_TIMEOUT });
+      const list = (j && (j.records || (j.data && j.data.records))) || [];
+      const row = (Array.isArray(list) ? list : []).find((r) => r && (r.vrtEName === 'USD/CNY' || r.vrtName === '美元/人民币'));
+      const v = Number(row && row.price);
+      if (!(v > 0)) throw new Error('bad');
+      const date = String((j.data && j.data.lastDate) || '').replace(/^\d{4}-/, '');
+      return { fx: v, fxChg: null, fxSrc: '中间价', fxDate: date };
+    },
+    async () => {
+      const j = await fetchJSON('https://api.exchangerate-api.com/v4/latest/USD', { timeout: USDT_SRC_TIMEOUT });
+      const v = Number(j && j.rates && j.rates.CNY);
+      if (!(v > 0)) throw new Error('bad');
+      return { fx: v, fxChg: null, fxSrc: '汇率API' };
+    },
+    async () => {
+      const j = await fetchJSON('https://open.er-api.com/v6/latest/USD', { timeout: USDT_SRC_TIMEOUT });
+      const v = Number(j && j.rates && j.rates.CNY);
+      if (!(v > 0)) throw new Error('bad');
+      return { fx: v, fxChg: null, fxSrc: 'er-api' };
+    }
+  ]);
+}
+
+/** 走势小图：把价格序列画成 120×26 的折线 + 面积 */
+function sparkMarkup(vals, tone) {
+  if (!Array.isArray(vals) || vals.length < 2) return '';
+  const W = 120;
+  const H = 26;
+  const pad = 2;
+  const min = Math.min(...vals);
+  const max = Math.max(...vals);
+  const span = max - min || Math.max(Math.abs(max), 0.0001) * 0.002;
+  const step = (W - pad * 2) / (vals.length - 1);
+  const pts = vals.map((v, i) => [pad + i * step, H - pad - ((v - min) / span) * (H - pad * 2)]);
+  const line = pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(2)} ${y.toFixed(2)}`).join(' ');
+  const area = `${line} L${(W - pad).toFixed(2)} ${H} L${pad} ${H} Z`;
+  const color = tone === 'down' ? '#34d399' : tone === 'up' ? '#f87171' : '#60a5fa';
+  return (
+    `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">` +
+    `<path d="${area}" fill="${color}" opacity="0.13"></path>` +
+    `<path d="${line}" fill="none" stroke="${color}" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"></path>` +
+    `</svg>`
+  );
+}
+
+const usdt = {
+  type: 'usdt',
+  name: 'USDT / 汇率',
+  icon: '💵',
+  cat: '联网',
+  desc: '盯美元兑人民币汇率（离岸 CNH / 中间价，国内可直连），同时显示 USDT 现货与 OKX 场外买/卖参考价',
+  w: 2,
+  configurable: true,
+  clearable: true,
+  mount(body, api) {
+    let alive = true;
+    let editing = false;
+    let loading = false;
+    let errMsg = '';
+    const d = () => api.widget.data || {};
+    // v2：主价改为「美元/人民币汇率」，老实例（v1 存过 view:'cny'）升级时迁移一次
+    if (!d().v) api.save({ view: 'fx', v: 2 });
+
+    const viewOf = () => (d().view === 'cny' || d().view === 'usd' ? d().view : 'fx');
+    const intervalOf = () => {
+      const n = Number(d().interval);
+      return Number.isFinite(n) && n >= 20 ? Math.min(n, 600) : 60;
+    };
+    const liveOf = () => {
+      const id = api.widget.id;
+      if (!USDT_LIVE.has(id)) USDT_LIVE.set(id, { ...(d().cache || {}) });
+      return USDT_LIVE.get(id);
+    };
+    const histOf = (view) => {
+      const id = api.widget.id;
+      if (!USDT_HIST.has(id)) USDT_HIST.set(id, { fx: [], cny: [], usd: [] });
+      const bag = USDT_HIST.get(id);
+      if (!bag[view]) bag[view] = [];
+      return bag[view];
+    };
+    /** 当前视图下「主价」该取哪个数（走势小图与主价保持同一口径） */
+    const mainValueOf = (rt, view) => {
+      const spot = Number(rt.spot) > 0 ? Number(rt.spot) : null;
+      const fx = Number(rt.fx) > 0 ? Number(rt.fx) : null;
+      const otc = Number(rt.otcBuy) > 0 ? Number(rt.otcBuy) : null;
+      if (view === 'fx') return fx != null ? fx : spot;
+      if (view === 'usd') return spot != null ? spot : fx;
+      return otc != null ? otc : spot != null && fx != null ? spot * fx : spot;
+    };
+
+    /** 拉一轮行情：场外 / 现货 / 汇率三路并发，任一拿到就刷新 */
+    const load = async (force = false) => {
+      const rt = liveOf();
+      if (!force && rt.ts && Date.now() - rt.ts < intervalOf() * 1000 - 500) {
+        render();
+        return;
+      }
+      loading = true;
+      errMsg = '';
+      render();
+      const next = { ...rt };
+
+      const [otc, spot, fx] = await Promise.all([fetchOtcCny(), fetchUsdSpot(), fetchUsdCny()]);
+      if (!alive) return;
+
+      if (otc) {
+        if (otc.otcBuy != null) next.otcBuy = otc.otcBuy;
+        if (otc.otcSell != null) next.otcSell = otc.otcSell;
+        next.otcTs = Date.now();
+      }
+      if (spot) {
+        next.spot = spot.spot;
+        next.spotChg = spot.spotChg;
+        next.spotSrc = spot.spotSrc;
+      }
+      if (fx) {
+        next.fx = fx.fx;
+        next.fxSrc = fx.fxSrc;
+        next.fxChg = fx.fxChg;
+        next.fxDate = fx.fxDate || '';
+        next.fxTs = Date.now();
+      }
+      // 场外价超过 10 分钟没刷新成功就不再当实时价用，转成折算价展示
+      if (next.otcBuy != null && Date.now() - (next.otcTs || 0) > 10 * 60 * 1000) {
+        next.otcBuy = null;
+        next.otcSell = null;
+      }
+
+      const hasAny = next.otcBuy != null || Number(next.spot) > 0 || Number(next.fx) > 0;
+      if (!hasAny) {
+        loading = false;
+        errMsg = rt.ts ? '刷新失败，显示上次数据' : '行情接口不可用（检查网络或代理）';
+        render();
+        return;
+      }
+
+      next.ts = Date.now();
+      USDT_LIVE.set(api.widget.id, next);
+      const view = viewOf();
+      const series = mainValueOf(next, view);
+      if (Number.isFinite(series)) {
+        const hist = histOf(view);
+        hist.push(series);
+        if (hist.length > USDT_HIST_MAX) hist.splice(0, hist.length - USDT_HIST_MAX);
+      }
+      loading = false;
+      render();
+      // 每 5 分钟才落盘一次：30 秒级轮询不该反复改写配置，也避免 WebDAV 频繁推送
+      if (!next.savedAt || Date.now() - next.savedAt > USDT_SAVE_GAP) {
+        next.savedAt = Date.now();
+        api.save({ cache: { ...next } });
+      }
+    };
+
+    const render = () => {
+      if (!alive) return;
+      body.textContent = '';
+      const rt = liveOf();
+      const view = viewOf();
+
+      if (editing) {
+        const viewSel = selectEl([['fx', '美元 / 人民币（汇率）'], ['cny', 'USDT 场外价（人民币）'], ['usd', 'USDT 现货价（美元）']], view, { 'aria-label': '计价方式' });
+        const intSel = selectEl([['30', '30 秒'], ['60', '1 分钟'], ['120', '2 分钟'], ['300', '5 分钟']], String(intervalOf()), { 'aria-label': '刷新间隔' });
+        const done = el('button', { class: 'w-btn w-btn-primary', type: 'button', text: '完成' });
+        done.addEventListener('click', () => {
+          api.save({ view: viewSel.value, interval: Number(intSel.value) });
+          editing = false;
+          render();
+          load(true);
+        });
+        body.append(
+          el('div', { class: 'w-config' }, [
+            el('div', { class: 'w-config-title', text: '计价方式' }),
+            viewSel,
+            el('div', { class: 'w-config-title', text: '刷新间隔' }),
+            intSel,
+            el('div', { class: 'w-hint', text: '主价默认是美元兑人民币汇率：优先东财离岸 CNH（盘中实时），取不到就用中金所中间价 / 汇率 API（都属国内可直连）。USDT 场外价取 OKX C2C 最优挂单，okx.com 不通时只作参考、显示「——」。' }),
+            el('div', { class: 'w-row' }, [done])
+          ])
+        );
+        return;
+      }
+
+      const otcBuy = Number(rt.otcBuy);
+      const otcSell = Number(rt.otcSell);
+      const spot = Number(rt.spot);
+      const hasOtcBuy = Number.isFinite(otcBuy) && otcBuy > 0;
+      const hasOtcSell = Number.isFinite(otcSell) && otcSell > 0;
+      const hasSpot = Number.isFinite(spot) && spot > 0;
+      const fx = Number(rt.fx) > 0 ? Number(rt.fx) : null;
+      const fxChg = rt.fxChg == null || rt.fxChg === '' ? null : Number.isFinite(Number(rt.fxChg)) ? Number(rt.fxChg) : null;
+      const spotChg = rt.spotChg == null || rt.spotChg === '' ? null : Number.isFinite(Number(rt.spotChg)) ? Number(rt.spotChg) : null;
+
+      if (!hasOtcBuy && !hasSpot && !fx) {
+        body.append(el('div', { class: 'w-empty', text: loading ? '正在获取行情…' : errMsg || '暂无行情数据' }));
+        if (!loading) {
+          const retry = el('button', { class: 'w-btn', type: 'button', text: '重试' });
+          retry.addEventListener('click', () => load(true));
+          body.append(retry);
+        }
+        return;
+      }
+
+      // 没有场外价时用「现货 × 汇率」折算一个人民币参考价
+      const converted = hasSpot && fx ? spot * fx : null;
+      // 汇率视图缺汇率时退到现货价；场外视图既无场外又无折算时退到现货
+      let mode = view;
+      if (mode === 'fx' && !fx) mode = hasSpot ? 'usd' : 'fx';
+      if (mode === 'usd' && !hasSpot) mode = fx ? 'fx' : 'usd';
+      if (mode === 'cny' && !hasOtcBuy && !converted) mode = hasSpot ? 'usd' : 'fx';
+
+      const unit = mode === 'usd' ? '$' : '¥';
+      const mainValue = mode === 'fx' ? fx : mode === 'usd' ? spot : hasOtcBuy ? otcBuy : converted;
+      const digits = mode === 'usd' || mode === 'fx' ? 4 : 2;
+      const mainText = Number(mainValue).toFixed(digits);
+
+      let badgeText = '';
+      let badgeTone = '';
+      let flagText = '';
+      if (mode === 'fx') {
+        flagText = rt.fxSrc === 'CNH' ? 'CNH' : rt.fxSrc === '中间价' ? '中间价' : '参考';
+        if (fxChg != null) {
+          badgeText = `${fxChg >= 0 ? '+' : ''}${fxChg.toFixed(2)}%`;
+          badgeTone = fxChg >= 0 ? ' is-up' : ' is-down';
+        }
+      } else if (mode === 'usd') {
+        if (spotChg != null) {
+          badgeText = `24h ${spotChg >= 0 ? '+' : ''}${spotChg.toFixed(2)}%`;
+          badgeTone = spotChg >= 0 ? ' is-up' : ' is-down';
+        }
+      } else if (hasOtcBuy && fx && hasSpot) {
+        const prem = (otcBuy / (spot * fx) - 1) * 100;
+        badgeText = `溢价 ${prem >= 0 ? '+' : ''}${prem.toFixed(2)}%`;
+        badgeTone = prem >= 0 ? ' is-up' : ' is-down';
+      } else if (!hasOtcBuy) {
+        flagText = '折算';
+      }
+
+      const priceBtn = el('button', {
+        class: 'w-usdt-price',
+        type: 'button',
+        title: '打开 OKX 场外交易页',
+        'aria-label': `USDT 价格 ${mainText}，点击打开 OKX 场外`
+      }, [
+        el('span', { class: 'w-usdt-unit', text: unit }),
+        el('span', { class: 'w-big', text: mainText }),
+        flagText ? el('span', { class: 'w-usdt-flag', text: flagText }) : null
+      ]);
+      priceBtn.addEventListener('click', (e) => openConfiguredLink(USDT_OPEN_URL, e.ctrlKey || e.metaKey));
+
+      const main = el('div', { class: 'w-usdt-main' }, [priceBtn, badgeText ? el('span', { class: `w-usdt-badge${badgeTone}`, text: badgeText }) : null]);
+
+      const otcText = hasOtcBuy || hasOtcSell ? `${hasOtcBuy ? `¥${otcBuy.toFixed(2)}` : '—'} / ${hasOtcSell ? `¥${otcSell.toFixed(2)}` : '—'}` : '——';
+      const kv = [];
+      if (mode === 'fx') {
+        kv.push(el('div', { class: 'w-usdt-kv' }, [el('span', { text: 'USDT 现货' }), el('b', { text: hasSpot ? `$${spot.toFixed(4)}` : '——' })]));
+        kv.push(el('div', { class: 'w-usdt-kv' }, [el('span', { text: 'USDT 场外 买 / 卖' }), el('b', { text: otcText })]));
+      } else {
+        kv.push(el('div', { class: 'w-usdt-kv' }, [el('span', { text: '场外 买 / 卖' }), el('b', { text: otcText })]));
+        const right = [hasSpot ? `$${spot.toFixed(4)}` : '', fx ? fx.toFixed(4) : ''].filter(Boolean).join(' · ');
+        if (right) kv.push(el('div', { class: 'w-usdt-kv' }, [el('span', { text: '现货 / 汇率' }), el('b', { text: right })]));
+      }
+
+      const hist = histOf(view);
+      const tone = hist.length > 1 ? (hist[hist.length - 1] > hist[0] ? 'up' : hist[hist.length - 1] < hist[0] ? 'down' : '') : '';
+      // 中间价一天只变一次，画出来是条直线，干脆不画
+      const spark = mode === 'fx' && rt.fxSrc !== 'CNH' ? '' : sparkMarkup(hist, tone);
+
+      const spotSrcLabel = rt.spotSrc === 'coingecko' ? 'CoinGecko' : rt.spotSrc === 'coinlore' ? 'CoinLore' : rt.spotSrc === 'okx' ? 'OKX' : '';
+      const srcText = mode === 'fx'
+        ? rt.fxSrc === 'CNH'
+          ? '离岸CNH'
+          : `${rt.fxDate ? `${rt.fxDate} ` : ''}${rt.fxSrc || '中间价'}`
+        : hasOtcBuy ? 'OKX 场外' : `折算 ${spotSrcLabel || '现货'}×${rt.fxSrc || '汇率'}`;
+      const stamp = rt.ts ? new Date(rt.ts).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—';
+      const refresh = el('button', { class: 'w-btn w-btn-xs', type: 'button', title: '刷新行情', text: '↻' });
+      refresh.addEventListener('click', () => load(true));
+      // 日更的中间价，报「数据的日期」比报我们的抓取时间更有用
+      const dailyFx = mode === 'fx' && rt.fxSrc !== 'CNH';
+      const footMain = loading ? '刷新中' : dailyFx ? srcText : `更新 ${stamp}`;
+      const footSrc = dailyFx ? '' : ` · ${srcText}`;
+      const foot = el('div', { class: 'w-row w-between w-usdt-foot' }, [
+        el('span', {
+          class: 'w-hint',
+          title: `现货来源 ${spotSrcLabel || '—'} · 汇率来源 ${rt.fxSrc || '—'}${hasOtcBuy ? ' · 场外来源 OKX C2C' : ''}`
+        }, errMsg
+          ? [el('span', { text: errMsg })]
+          : [
+              el('span', { text: footMain }),
+              footSrc ? el('span', { class: 'w-usdt-src', text: footSrc }) : null
+            ]),
+        refresh
+      ]);
+
+      body.append(el('div', { class: 'w-usdt' }, [main, ...kv, spark ? el('div', { class: 'w-usdt-spark', html: spark }) : null, foot].filter(Boolean)));
+    };
+
+    api.onConfig(() => {
+      editing = true;
+      render();
+    });
+    render();
+    load();
+    // 15 秒心跳，按设置的间隔决定是否真的请求
+    api.every(15 * 1000, () => {
+      if (!editing) load(false);
+    });
+    return () => {
+      alive = false;
+    };
+  }
+};
+
+export const NET_WIDGETS = { weather, hot, speedtest, fx, translate, stock, usdt };
